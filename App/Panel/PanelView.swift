@@ -75,8 +75,9 @@ final class PanelView: PanelPart {
     let notifications = PanelRow(y: 201, title: "Notifications", symbol: "bell")
     let settings = PanelRow(y: 244, title: "Settings…", symbol: "gearshape", shortcut: "⌘,")
     let quit = PanelRow(y: 274, title: "Quit PrayBar", symbol: "power", shortcut: "⌘Q")
+    let locationRetry = PanelAction(frame: .init(x: 164, y: 171, width: 65, height: 30), label: "Try Again to refresh location")
     let notificationSettings = PanelAction(frame: .init(x: 192, y: 201, width: 65, height: 30), label: "Open notification settings")
-    var controls: [PanelAction] { [location, notifications, notificationSettings, settings, quit] }
+    var controls: [PanelAction] { [location, locationRetry, notifications, notificationSettings, settings, quit] }
 
     private let header = PanelPart(8, 8, 288, 30)
     private let heading = PanelLabel(.init(x: 6, y: 7, width: 140, height: 16), size: 13)
@@ -106,13 +107,15 @@ final class PanelView: PanelPart {
             view.identifier = .init(id)
             addSubview(view)
         }
-        notificationSettings.identifier = .init("notificationSettings")
-        let link = PanelLabel(notificationSettings.bounds, size: 12, alignment: .center)
-        link.set("Settings…", color: PanelColor.link)
-        notificationSettings.addSubview(link)
-        notificationSettings.toolTip = "Open notification settings"
-        notificationSettings.isHidden = true
-        addSubview(notificationSettings)
+        for (button, id, title) in [(locationRetry, "locationRetry", "Try Again"), (notificationSettings, "notificationSettings", "Settings…")] {
+            button.identifier = .init(id)
+            let link = PanelLabel(button.bounds, size: 12, alignment: .center)
+            link.set(title, color: PanelColor.link)
+            button.addSubview(link)
+            button.toolTip = button.accessibilityLabel()
+            button.isHidden = true
+            addSubview(button)
+        }
         header.addSubview(heading)
         header.addSubview(date)
         card.addSubview(summary)
@@ -216,17 +219,24 @@ final class PanelView: PanelPart {
         if old?.place != value.place { show(place: value.place) }
         if old?.notifications != value.notifications {
             let choice = value.notifications
-            if old == nil || (old?.notifications == .denied) != (choice == .denied) {
-                notificationSettings.isHidden = choice != .denied
-                setAccessibilityChildren([header, summary, timeline] + controls.filter { !$0.isHidden })
-                if notificationSettings.isHidden, window?.firstResponder === notificationSettings { window?.makeFirstResponder(notifications) }
-            }
             notifications.text.set(choice.title)
             toggle?.state = choice == .off ? .off : .on
             notifications.setAccessibilityLabel("Prayer notifications. " + choice.title)
             notifications.setAccessibilityValue(choice == .off ? 0 : 1)
             notifications.toolTip = choice.detail
             notifications.setAccessibilityHelp(choice.detail)
+        }
+        let retryVisible = value.place.action == .allow
+        let settingsVisible = value.notifications == .denied
+        if old == nil || (old?.place.action == .allow) != retryVisible || (old?.notifications == .denied) != settingsVisible {
+            locationRetry.isHidden = !retryVisible
+            notificationSettings.isHidden = !settingsVisible
+            setAccessibilityChildren([header, summary, timeline] + controls.filter { !$0.isHidden })
+            if locationRetry.isHidden, window?.firstResponder === locationRetry {
+                window?.makeFirstResponder(location.isEnabled ? location : notifications)
+            } else if notificationSettings.isHidden, window?.firstResponder === notificationSettings {
+                window?.makeFirstResponder(notifications)
+            }
         }
         state = value
     }
@@ -240,12 +250,17 @@ final class PanelView: PanelPart {
         case .useHere: action = "Use Here"
         case .refresh, .waiting: action = ""
         }
-        location.text.set(place.title, detail: place.detail)
+        location.text.set(place.title, detail: place.action == .allow ? "" : place.detail)
         location.hint.set(action, color: PanelColor.link)
         location.icon.image = panelSymbol(place.symbol, size: 14)
         location.isEnabled = place.action != .waiting
         refresh.isHidden = place.action != .refresh
-        let verb = place.action == .refresh ? "Refresh location" : action
+        let verb: String
+        switch place.action {
+        case .allow: verb = "Open Location Services in System Settings"
+        case .refresh: verb = "Refresh location"
+        default: verb = action
+        }
         location.setAccessibilityLabel([place.title + place.detail, verb].filter { !$0.isEmpty }.joined(separator: ". "))
         location.toolTip = [place.title + place.detail, place.explanation].joined(separator: "\n")
         location.setAccessibilityHelp(place.explanation)

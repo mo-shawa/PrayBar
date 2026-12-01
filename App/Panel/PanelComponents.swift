@@ -103,13 +103,13 @@ class PanelAction: NSButton {
         action = #selector(press)
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc private func press() { _ = accessibilityPerformPress() }
+    @objc private func press() { invoke?() }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
-    override func accessibilityPerformPress() -> Bool {
+    override func sendAction(_ action: Selector?, to target: Any?) -> Bool {
         guard isEnabled, !isHidden, window?.ignoresMouseEvents == false else { return false }
-        invoke?()
-        return true
+        return super.sendAction(action, to: target)
     }
+    override func accessibilityPerformPress() -> Bool { sendAction(action, to: target) }
     override func draw(_ dirtyRect: NSRect) {
         if isEnabled && (hover || isHighlighted) {
             PanelColor.hover.setFill()

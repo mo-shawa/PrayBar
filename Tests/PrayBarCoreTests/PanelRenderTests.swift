@@ -116,7 +116,27 @@ final class PanelRenderTests: XCTestCase {
         try key(48, text: "\t")
         XCTAssertTrue(panel.window.firstResponder === panel.view.notificationSettings)
         try key(36, text: "\r")
-        XCTAssertEqual(actions, ["toggle", "quit", "settings", "quit", "dismiss", "notification settings"])
+        panel.view.show(PanelFixture.deniedNoLocation.state())
+        let location = panel.view.location, retry = panel.view.locationRetry
+        location.invoke = { actions.append("location settings") }
+        retry.invoke = { actions.append("retry location") }
+        panel.window.makeFirstResponder(panel.window)
+        try key(48, text: "\t")
+        XCTAssertTrue(panel.window.firstResponder === location)
+        try key(36, text: "\r")
+        try key(48, text: "\t")
+        XCTAssertTrue(panel.window.firstResponder === retry)
+        try key(36, text: "\r")
+        XCTAssertEqual(actions, ["toggle", "quit", "settings", "quit", "dismiss", "notification settings", "location settings", "retry location"])
+        let hint = location.hint.convert(location.hint.bounds, to: panel.view)
+        let text = location.text.convert(location.text.bounds, to: panel.view)
+        let labelWidth = ("Check location" as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular)]).width
+        XCTAssertLessThan(text.minX + labelWidth, retry.frame.minX)
+        XCTAssertLessThan(retry.frame.maxX, hint.minX)
+        for (box, control) in [(retry.frame, retry), (hint, location as PanelAction)] {
+            let point = panel.view.convert(.init(x: box.midX, y: box.midY), to: panel.view.superview)
+            XCTAssertTrue(panel.view.hitTest(point) === control)
+        }
     }
 
     /// Runs with the capture harness, so routine tests never order windows on a user's desktop.

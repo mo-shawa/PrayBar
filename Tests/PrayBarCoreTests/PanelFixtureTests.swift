@@ -4,7 +4,7 @@ import XCTest
 @testable import PrayBarCore
 
 enum PanelFixture: String, CaseIterable {
-    case normal, sunrise, tomorrow, waiting, lookupFailed, denied, deniedAfterTravel, manual, notificationsOn, notificationsDenied
+    case normal, sunrise, tomorrow, waiting, lookupFailed, denied, deniedNoLocation, deniedAfterTravel, manual, notificationsOn, notificationsDenied
     case previousEvening, nextUnavailable
     case matched, mosquePaused, longManual, longSaved, locating, noLocation, unavailable, invalid, refreshing
 
@@ -20,7 +20,7 @@ enum PanelFixture: String, CaseIterable {
         let fixZone = [.waiting, .deniedAfterTravel, .remindersPaused, .travelLookup].contains(self) ? "Europe/London" : zone.identifier
         let fix = LocationFix(point: .init(latitude: 31.95, longitude: 35.93), acquiredAt: day.addingTimeInterval(13 * 3600 + 120),
                               timeZoneIdentifier: fixZone)
-        var location = LocationRequestState(cache: [.noLocation, .locating].contains(self) ? nil : fix)
+        var location = LocationRequestState(cache: [.noLocation, .deniedNoLocation, .locating].contains(self) ? nil : fix)
         var mosque = MosqueTimetable.calculated
         var blocked = false
         var notifications = PanelNotifications.off
@@ -37,7 +37,7 @@ enum PanelFixture: String, CaseIterable {
             location = LocationRequestState(cache: .init(point: fix.point, acquiredAt: fix.acquiredAt, timeZoneIdentifier: placeZone.identifier))
             let id = location.begin()!
             _ = location.finish(id: id, fix: nil, failure: "Location lookup failed.")
-        case .denied, .deniedAfterTravel:
+        case .denied, .deniedNoLocation, .deniedAfterTravel:
             let id = location.begin()!
             _ = location.finish(id: id, fix: nil, failure: "Location permission denied.")
             blocked = true
@@ -81,7 +81,7 @@ enum PanelFixture: String, CaseIterable {
             }, sunrise: self == .missingSunrise ? nil : times[1])!
         }
         var now = day.addingTimeInterval(TimeInterval(nowMinutes * 60))
-        let hasTimes = ![.waiting, .deniedAfterTravel, .noLocation, .locating, .unavailable, .invalid, .remindersPaused, .travelLookup].contains(self)
+        let hasTimes = ![.waiting, .deniedAfterTravel, .deniedNoLocation, .noLocation, .locating, .unavailable, .invalid, .remindersPaused, .travelLookup].contains(self)
         let minutes = self == .matched ? [309, 384, 746, 949, 1108, 1183] : [309, self == .sunrise ? 384 : 390, 747, 948, 1101, 1178]
         let previous = self == .previousEvening ? schedule(day.addingTimeInterval(-86400), minutes: [309, 390, 747, 948, 1380, 1470]) : nil
         var snapshot = ScheduleSnapshot(previous: previous, today: hasTimes ? schedule(day, minutes: minutes) : nil,
@@ -117,6 +117,7 @@ final class PanelFixtureTests: XCTestCase {
             case .normal: XCTAssertEqual(value.countdown, "in 42 min")
             case .sunrise: XCTAssertEqual(value.countdown, "in 30 min · Fajr ends")
             case .tomorrow: XCTAssertEqual(value.date, "Tomorrow · Fri 2 Oct"); XCTAssertEqual(value.name, "Fajr")
+            case .deniedNoLocation: XCTAssertEqual(value.place.action, .allow); XCTAssertEqual(value.times, Array(repeating: "—", count: 6))
             case .deniedAfterTravel: XCTAssertEqual(value.name, "Location needed"); XCTAssertEqual(value.times, Array(repeating: "—", count: 6))
             case .waiting:
                 XCTAssertEqual(value.name, "Waiting for location"); XCTAssertEqual(value.times, Array(repeating: "—", count: 6))

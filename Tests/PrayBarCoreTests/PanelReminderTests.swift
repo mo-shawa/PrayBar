@@ -329,7 +329,8 @@ extension ReminderControllerTests {
             app.location.finish(id: id, failure: "Location permission denied.", permissionBlocked: true)
             app.togglePanel()
             let panel = try XCTUnwrap(app.panel)
-            panel.close()
+            panel.view.location.invoke = { panel.close() }
+            XCTAssertTrue(panel.view.location.accessibilityPerformPress())
             var permissionReads = 0
             app.location.accessIsBlocked = { permissionReads += 1; return false }
             app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))

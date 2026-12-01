@@ -35,8 +35,8 @@ struct PanelPlace: Equatable {
         let waiting = location.needsConfirmation(in: zone)
         if blocked {
             let detail = !waiting && location.cache != nil ? " · \(place)" : ""
-            return Self(title: "Location access off", detail: detail, symbol: "location.slash", action: .allow,
-                        explanation: location.status + " Allow location access in System Settings or enter a manual location in PrayBar Settings.")
+            return Self(title: "Check location", detail: detail, symbol: "location.slash", action: .allow,
+                        explanation: location.status + " Allow location in System Settings, then choose Try Again.")
         }
         if location.activeID != nil {
             return Self(title: "Finding location…", detail: "", symbol: "location", action: .waiting,

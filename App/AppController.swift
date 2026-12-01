@@ -108,6 +108,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         guard location != nil else { return }
         if location.permissionBlocked && waitingForTravelLocation { location.recheckPermission() }
         update()
+        refreshNotificationAuthorization()
+    }
+
+    private func refreshNotificationAuthorization() {
         // Rebuild the pending plan only if permission actually changed.
         notificationController?.refreshAuthorization { [weak self] in
             self?.update(refreshNotifications: true)
@@ -317,6 +321,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         if location.permissionBlocked && waitingForTravelLocation { location.recheckPermission() }
         if panel == nil {
             let controller = PanelController(button: statusItem?.button)
+            controller.view.locationRetry.target = self
+            controller.view.locationRetry.action = #selector(refreshLocation)
             controller.view.location.invoke = { [weak self] in self?.performLocationAction() }
             controller.view.notifications.invoke = { [weak self] in self?.toggleNotifications() }
             controller.view.settings.invoke = { [weak self] in self?.showSettings() }
@@ -331,7 +337,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         }
         let now = Date()
         update(now: now)
-        panel?.open(panelState(now: now))
+        let state = panelState(now: now)
+        panel?.open(state)
+        if panel?.isOpen == true, state.notifications == .denied { refreshNotificationAuthorization() }
         if preferences?.displayMode == .clock, let snapshot { scheduleDisplay(now: now, snapshot: snapshot) }
     }
 
