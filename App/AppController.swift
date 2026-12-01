@@ -37,7 +37,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private var activeInputs: ScheduleInputs?
     private(set) var lastTitle = ""
     private var currentStop: UpcomingStop?
-    private var notificationController: NotificationController?
+    private var notificationController: NotificationController? {
+        didSet { observePanelAuthorization() }
+    }
     private var notificationConfiguration: NotificationConfiguration?
     private struct NotificationConfiguration: Equatable {
         let inputs: ScheduleInputs?
@@ -328,10 +330,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let now = Date()
         update(now: now)
         panel?.open(panelState(now: now))
-        if panel?.isOpen == true {
-            notificationController?.onAuthorizationChange = { [weak self] in self?.refreshPanel(now: Date()) }
-        }
+        observePanelAuthorization()
         if preferences?.displayMode == .clock, let snapshot { scheduleDisplay(now: now, snapshot: snapshot) }
+    }
+
+    // The release candidate can create the notification controller on first enable.
+    private func observePanelAuthorization() {
+        guard panel?.isOpen == true else { return }
+        notificationController?.onAuthorizationChange = { [weak self] in self?.refreshPanel(now: Date()) }
     }
 
     private func refreshPanel(now: Date) {
