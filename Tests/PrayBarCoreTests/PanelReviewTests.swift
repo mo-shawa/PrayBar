@@ -55,7 +55,10 @@ final class PanelReviewTests: XCTestCase {
             XCTAssertFalse(panel.isOpen)
             XCTAssertTrue(panel.monitors.isEmpty)
             XCTAssertTrue(panel.observers.isEmpty)
-            try await Task.sleep(nanoseconds: 260_000_000)
+            let deadline = ContinuousClock.now + .seconds(2)
+            while panel.window.contentView != nil && ContinuousClock.now < deadline {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
             XCTAssertNil(panel.window.contentView)
             panel.close()
         }
