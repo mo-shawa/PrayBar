@@ -24,6 +24,7 @@ final class PanelReviewTests: XCTestCase {
         let late = PanelFixture.previousEvening.state()
         XCTAssertEqual(late.date, "Yesterday · Wed 30 Sep")
         XCTAssertEqual(late.times.last, "00:30⁺¹")
+        XCTAssertEqual(late.clock, late.times.last)
     }
 
     func testProgressInterpolatesAcrossMissingSunriseAndFinishesAfterIsha() throws {
@@ -103,5 +104,48 @@ extension PanelReviewTests {
         var off = NotificationPreferences(reminderMinutes: 7)
         PreferenceStore(defaults: defaults).toggleNotifications(in: &off)
         XCTAssertEqual(off, NotificationPreferences(atPrayer: true, reminderMinutes: 7))
+    }
+}
+
+extension PanelReviewTests {
+    @MainActor func testClosingPanelIgnoresKeyboardAndAccessibility() async throws {
+        _ = NSApplication.shared
+        let panel = PanelController(button: nil)
+        panel.open(PanelFixture.normal.state())
+        XCTAssertTrue(panel.isOpen)
+        defer { panel.close() }
+        var count = 0
+        panel.view.notifications.invoke = { count += 1 }
+        panel.window.makeFirstResponder(panel.view.notifications)
+        panel.close()
+        XCTAssertFalse(panel.isOpen)
+        XCTAssertTrue(panel.monitors.isEmpty)
+        XCTAssertTrue(panel.observers.isEmpty)
+        guard panel.window.isVisible else { throw XCTSkip("Reduce Motion removed the fade") }
+        let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                   timestamp: 0, windowNumber: panel.window.windowNumber, context: nil,
+                                                   characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+        panel.window.sendEvent(event)
+        XCTAssertFalse(panel.view.notifications.accessibilityPerformPress())
+        XCTAssertEqual(count, 0)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertFalse(panel.window.isVisible)
+        XCTAssertNil(panel.window.contentView)
+    }
+}
+
+extension PanelReviewTests {
+    @MainActor func testForegroundNotificationUsesItsNamedApplication() throws {
+        _ = NSApplication.shared
+        let panel = PanelController(button: nil)
+        panel.open(PanelFixture.normal.state())
+        defer { panel.close() }
+        let workspace = NSWorkspace.shared
+        let foreign = try XCTUnwrap(workspace.runningApplications.first { $0.bundleIdentifier == "com.apple.finder" })
+        for app in [NSRunningApplication.current, foreign] {
+            workspace.notificationCenter.post(name: NSWorkspace.didActivateApplicationNotification, object: workspace,
+                                              userInfo: [NSWorkspace.applicationUserInfoKey: app])
+            XCTAssertEqual(panel.isOpen, app == .current)
+        }
     }
 }

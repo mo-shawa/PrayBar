@@ -690,26 +690,28 @@ extension ReminderControllerTests {
 }
 
 extension ReminderControllerTests {
-    func testReviewSwitchSignalsNoWorkingRemindersWhenEveryAddFails() async throws {
-        let name = "PrayBarTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+    private func openSession(options: NotificationPreferences = .init(), access: UNAuthorizationStatus = .authorized,
+                             refuseStarts: Bool = false) async throws -> (AppController, PanelController, NotificationController, MovingCenter, PreferenceStore) {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "PrayBarTests." + UUID().uuidString))
         let store = PreferenceStore(defaults: defaults)
         var prefs = manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman")
-        prefs.notifications = .init()
+        prefs.notifications = options
         store.save(prefs)
         let center = MovingCenter()
         center.now = Date()
-        center.refuse = Set(PrayerName.allCases.map { "Time for \($0.rawValue)" })
+        center.access = access
+        if refuseStarts { center.refuse = Set(PrayerName.allCases.map { "Time for \($0.rawValue)" }) }
         let controller = client(center)
-        let timer = UpdateScheduler()
-        let app = AppController(store: store, scheduler: timer, notificationController: controller)
-        defer { timer.cancel() }
+        let app = AppController(store: store, notificationController: controller)
         app.loadTimetable()
+        await controller.work?.value
         app.togglePanel()
-        let panel = try XCTUnwrap(app.panel)
-        defer { panel.close() }
-        XCTAssertTrue(panel.isOpen)
+        return (app, try XCTUnwrap(app.panel), controller, center, store)
+    }
+
+    func testReviewSwitchSignalsNoWorkingRemindersWhenEveryAddFails() async throws {
+        let (app, panel, controller, center, _) = try await openSession(refuseStarts: true)
+        defer { panel.close(); withExtendedLifetime(app) {} }
         panel.view.notifications.performClick(nil)
         await controller.work?.value
         XCTAssertTrue(center.pending.isEmpty)
@@ -899,5 +901,107 @@ extension ReminderControllerTests {
         XCTAssertTrue(panel.observers.isEmpty)
         center.release()
         await controller.work?.value
+    }
+}
+
+extension ReminderControllerTests {
+    func testReenableSupersedesStalledPreflightWithoutPanel() async throws {
+        let center = MovingCenter()
+        center.access = .notDetermined
+        let controller = client(center)
+        let enabled = NotificationPreferences(atPrayer: true)
+        let disabled = NotificationPreferences()
+        let firstStarted = expectation(description: "Original permission authorization read suspended")
+        center.hold = .authorization
+        center.onHold = { firstStarted.fulfill() }
+        controller.requestPermission {}
+        let first = controller.permissionPrompt
+        await fulfillment(of: [firstStarted], timeout: 3)
+        controller.update(snapshot: nil, inputs: nil, preferences: disabled)
+        await controller.work?.value
+
+        controller.update(snapshot: nil, inputs: nil, preferences: enabled)
+        controller.requestPermission {}
+        if controller.permissionPrompt != first { await controller.permissionPrompt?.value }
+        await controller.work?.value
+        XCTAssertEqual(center.calls.filter { $0 == .permission }.count, 1, "The new enable must be able to reach the system independently")
+        center.release()
+        await first?.value
+        await controller.permissionPrompt?.value
+        XCTAssertEqual(center.calls.filter { $0 == .permission }.count, 1)
+    }
+}
+
+extension ReminderControllerTests {
+    func testOnSwitchAlwaysDisablesUndeterminedPermission() async throws {
+        let (app, panel, service, center, store) = try await openSession(options: .init(atPrayer: true), access: .notDetermined)
+        defer { panel.close(); withExtendedLifetime(app) {} }
+        XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Int, 1)
+        XCTAssertFalse(panel.view.state!.notifications.detail.contains("Activate"))
+        panel.view.notifications.performClick(nil)
+        await service.permissionPrompt?.value
+        await service.work?.value
+        XCTAssertFalse(try XCTUnwrap(store.loadPreferences()).notifications.isEnabled)
+        XCTAssertFalse(center.calls.contains(.permission))
+        XCTAssertTrue(center.pending.isEmpty)
+    }
+
+    func testReplacingPlanShowsChoiceWithoutObsoleteSuccessOrFailure() async throws {
+        for failed in [false, true] {
+            let (app, panel, service, center, store) = try await openSession(options: .init(atPrayer: true), refuseStarts: failed)
+            defer { panel.close() }
+            XCTAssertEqual(panel.view.state?.notifications.title, failed ? "Reminder error" : "Notifications")
+            let entered = expectation(description: "Replacement queue read held")
+            center.hold = .read
+            center.onHold = { entered.fulfill() }
+            var draft = try XCTUnwrap(store.loadPreferences())
+            draft.notifications = .init(beforePrayer: true)
+            app.apply(draft)
+            await fulfillment(of: [entered], timeout: 3)
+            XCTAssertEqual(panel.view.state?.notifications.title, "Notifications")
+            XCTAssertNotEqual(panel.view.notifications.toolTip, "Prayer notifications are enabled.")
+            XCTAssertFalse(center.pending.values.contains { $0.content.title.contains(" in ") })
+            center.release()
+            await service.work?.value
+            XCTAssertEqual(panel.view.state?.notifications.title, "Notifications")
+            XCTAssertFalse(center.pending.isEmpty)
+        }
+    }
+
+    func testGrantKeepsPlainLabelBeforeAndAfterSettling() async throws {
+        let (app, panel, service, center, _) = try await openSession(access: .notDetermined)
+        defer { panel.close(); withExtendedLifetime(app) {} }
+        let dialog = expectation(description: "Waiting for answer")
+        center.hold = .permission
+        center.onHold = { dialog.fulfill() }
+        panel.view.notifications.performClick(nil)
+        await fulfillment(of: [dialog], timeout: 3)
+        await service.work?.value
+        XCTAssertEqual(panel.view.state?.notifications.title, "Notifications")
+        let read = expectation(description: "Reading new grant")
+        center.hold = .authorization
+        center.onHold = { read.fulfill() }
+        center.release()
+        await service.permissionPrompt?.value
+        await fulfillment(of: [read], timeout: 3)
+        XCTAssertEqual(panel.view.state?.notifications.title, "Notifications")
+        center.release()
+        await service.work?.value
+        XCTAssertEqual(panel.view.state?.notifications.title, "Notifications")
+    }
+
+    func testHomeActivationsAndPanelOpenNeverReadLocationPermission() throws {
+        let store = PreferenceStore(defaults: try XCTUnwrap(UserDefaults(suiteName: "PrayBarTests." + UUID().uuidString)))
+        store.save(Preferences())
+        store.save(LocationFix(point: .init(latitude: 31.95, longitude: 35.93), acquiredAt: Date(), timeZoneIdentifier: TimeZone.current.identifier))
+        let app = AppController(store: store, notificationController: client(MovingCenter()))
+        app.loadTimetable()
+        var reads = 0
+        app.location.accessIsBlocked = { reads += 1; return false }
+        for _ in 0..<10 { app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification)) }
+        app.togglePanel()
+        defer { app.panel?.close() }
+        XCTAssertEqual(reads, 0)
+        XCTAssertNil(app.location.state.activeID)
     }
 }
