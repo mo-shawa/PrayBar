@@ -10,6 +10,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "PrayBarCore", dependencies: [.product(name: "Adhan", package: "adhan-swift")]),
-        .testTarget(name: "PrayBarCoreTests", dependencies: ["PrayBarCore", .product(name: "Adhan", package: "adhan-swift")])
+        .target(name: "PrayBarAppSupport", dependencies: ["PrayBarCore", .product(name: "Adhan", package: "adhan-swift")],
+                path: "App", exclude: ["PrayBarApp.swift"]),
+        .testTarget(name: "PrayBarCoreTests", dependencies: ["PrayBarCore", "PrayBarAppSupport", .product(name: "Adhan", package: "adhan-swift")])
     ]
 )

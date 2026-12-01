@@ -81,4 +81,30 @@ final class PrayerNotificationsTests: XCTestCase {
         XCTAssertTrue(PrayerNotifications.plan(snapshot: unavailable, preferences: options, now: now).isEmpty)
         XCTAssertLessThanOrEqual(second.count, 30)
     }
+
+    func testWestboundAndSameZoneTripsDoNotConsumeDestinationSlots() throws {
+        let options = NotificationPreferences(atPrayer: true, beforePrayer: true)
+        let trips: [(ScheduleInputs, ScheduleInputs, Date, PrayerName)] = [
+            (.init(point: .init(latitude: 31.95, longitude: 35.93), timeZone: TimeZone(identifier: "Asia/Amman")!, method: .muslimWorldLeague, asr: .standard),
+             .init(point: .init(latitude: 51.5074, longitude: -0.1278), timeZone: TimeZone(identifier: "Europe/London")!, method: .muslimWorldLeague, asr: .standard),
+             date("2026-11-30T15:30:00Z"), .maghrib),
+            (.init(point: .init(latitude: 40.7128, longitude: -74.006), timeZone: TimeZone(identifier: "America/New_York")!, method: .muslimWorldLeague, asr: .standard),
+             .init(point: .init(latitude: 39.9526, longitude: -75.1652), timeZone: TimeZone(identifier: "America/New_York")!, method: .muslimWorldLeague, asr: .standard),
+             date("2026-11-30T16:47:00Z"), .dhuhr)
+        ]
+        for (origin, destination, arrival, prayer) in trips {
+            let old = ScheduleCache().snapshot(at: arrival, inputs: origin)
+            let new = ScheduleCache().snapshot(at: arrival, inputs: destination)
+            let earlier = PrayerNotifications.plan(snapshot: old, preferences: options, now: .distantPast)
+                .filter { $0.day == old.today?.day && $0.prayer.name == prayer }
+            XCTAssertEqual(earlier.count, 2)
+            XCTAssertTrue(earlier.allSatisfy { $0.date < arrival })
+            let future = PrayerNotifications.plan(snapshot: new, preferences: options, now: arrival)
+            XCTAssertTrue(future.contains { $0.day == new.today?.day && $0.prayer.name == prayer && $0.kind == .prayer })
+            if prayer == .maghrib {
+                XCTAssertTrue(future.contains { $0.day == new.today?.day && $0.prayer.name == .maghrib && $0.kind == .reminder })
+                XCTAssertTrue(future.contains { $0.day == new.today?.day && $0.prayer.name == .isha && $0.kind == .reminder })
+            }
+        }
+    }
 }

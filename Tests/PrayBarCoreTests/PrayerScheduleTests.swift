@@ -175,9 +175,10 @@ final class PrayerScheduleTests: XCTestCase {
 
     func testCountdownWholeMinutesIsDerivedFromNow() {
         let prayer = date(2026, 9, 30, 16, 10)
-        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-42 * 60 - 59)), "42m")
+        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-42 * 60 - 59)), "43m")
         XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-372 * 60)), "6h 12m")
-        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-59)), "0m")
+        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-0.1)), "1m")
+        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer), "0m")
         XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(60)), "0m")
     }
 

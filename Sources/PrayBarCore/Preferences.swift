@@ -66,6 +66,7 @@ public struct Preferences: Codable, Equatable {
 
     public func inputs(cache: LocationFix?, systemTimeZone: TimeZone) -> ScheduleInputs? {
         guard validationError == nil,
+              locationMode == .manual || cache?.isInDifferentZone(from: systemTimeZone) != true,
               let point = locationMode == .manual ? manualPoint : cache?.point,
               point.isValid, let zone = activeTimeZone(system: systemTimeZone) else { return nil }
         return ScheduleInputs(point: point, timeZone: zone, method: method, asr: asr)
@@ -81,6 +82,16 @@ public final class PreferenceStore {
         guard let fix = load(LocationFix.self, key: "location.v1"), fix.isValid else { return nil }
         return fix
     }
+    public func startupFix(in zone: TimeZone) -> LocationFix? {
+        guard let fix = loadFix() else { return nil }
+        guard fix.timeZoneIdentifier == nil else { return fix }
+        // v1.0.1 did not record the zone of the reading. Preserve its startup
+        // behavior and use this assumption only once.
+        let tagged = LocationFix(point: fix.point, acquiredAt: fix.acquiredAt, timeZoneIdentifier: zone.identifier)
+        save(tagged)
+        return tagged
+    }
+
     // Only new installations get an offer, once usable times have arrived.
     public func startupPreferences() -> Preferences {
         if let saved = loadPreferences() { return saved }

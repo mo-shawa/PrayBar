@@ -13,10 +13,16 @@ public struct NotificationPreferences: Codable, Equatable {
 public struct PrayerNotification: Equatable {
     public enum Kind: String { case prayer, reminder }
     public let prayer: PrayerEntry
+    public let day: Date
     public let kind: Kind
     public let date: Date
     public let reminderMinutes: Int
     public var identifier: String { "PrayBar.\(kind.rawValue).\(prayer.name.rawValue).\(Int64(prayer.time.timeIntervalSince1970))" }
+
+    public func requestIdentifier(at inputs: ScheduleInputs) -> String {
+        let place = "\(inputs.point.latitude),\(inputs.point.longitude).\(inputs.timeZone.identifier)"
+        return "\(identifier).\(place).\(Int64(day.timeIntervalSince1970)).\(Int64(date.timeIntervalSince1970))"
+    }
 }
 
 public enum PrayerNotifications {
@@ -29,12 +35,12 @@ public enum PrayerNotifications {
         for day in [snapshot.previous, snapshot.today, snapshot.tomorrow].compactMap({ $0 }) {
             for prayer in day.prayers where prayer.time > now {
                 if preferences.atPrayer {
-                    let event = PrayerNotification(prayer: prayer, kind: .prayer, date: prayer.time, reminderMinutes: preferences.reminderMinutes)
+                    let event = PrayerNotification(prayer: prayer, day: day.day, kind: .prayer, date: prayer.time, reminderMinutes: preferences.reminderMinutes)
                     events[event.identifier] = event
                 }
                 let reminder = prayer.time.addingTimeInterval(-Double(preferences.reminderMinutes) * 60)
                 if preferences.beforePrayer, reminder > now {
-                    let event = PrayerNotification(prayer: prayer, kind: .reminder, date: reminder, reminderMinutes: preferences.reminderMinutes)
+                    let event = PrayerNotification(prayer: prayer, day: day.day, kind: .reminder, date: reminder, reminderMinutes: preferences.reminderMinutes)
                     events[event.identifier] = event
                 }
             }

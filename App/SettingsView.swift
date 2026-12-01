@@ -38,7 +38,7 @@ struct SettingsView: View {
                         Text("Decimal degrees, using a dot. Time zone example: Asia/Amman or America/Toronto.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
-                        Text("Uses the Mac’s system time zone. A one-time location lookup asks for permission; a valid cached fix remains usable if a refresh fails.")
+                        Text("Uses the Mac's time zone. If it changes, times and reminders pause until PrayBar finds your location again.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

@@ -5,22 +5,30 @@ import PrayBarCore
 
 @MainActor
 final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
-    private let store = PreferenceStore()
+    private let store: PreferenceStore
     private var preferences: Preferences?
-    private var location: LocationProvider!
+    private(set) var location: LocationProvider!
     private let cache = ScheduleCache()
-    private let scheduler = UpdateScheduler()
+    private let scheduler: UpdateScheduler
     private var statusItem: NSStatusItem!
-    private let menu = NSMenu()
+    let menu = NSMenu()
+    private var menuIsOpen = false
+    private var informationRows = 0
+    private var refreshItem: NSMenuItem?
+    private weak var notificationStatusRow: NSMenuItem?
     private var settingsWindow: NSWindow?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var systemSleeping = false
     private var displaysSleeping = false
     private var locationRefreshPending = false
+    private var travelFailures = 0
     private var paused: Bool { systemSleeping || displaysSleeping }
-    private var snapshot: ScheduleSnapshot?
+    private var waitingForTravelLocation: Bool {
+        preferences?.locationMode == .automatic && location.state.needsConfirmation(in: .current)
+    }
+    private(set) var snapshot: ScheduleSnapshot?
     private var activeInputs: ScheduleInputs?
-    private var lastTitle = ""
+    private(set) var lastTitle = ""
     private var currentPrayer: PrayerEntry?
     private var notificationController: NotificationController?
     private var notificationConfiguration: NotificationConfiguration?
@@ -42,23 +50,41 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         return formatter
     }()
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    init(store: PreferenceStore = PreferenceStore(), scheduler: UpdateScheduler = UpdateScheduler(),
+         notificationController: NotificationController? = nil) {
+        self.store = store
+        self.scheduler = scheduler
+        self.notificationController = notificationController
+    }
+
+    func loadTimetable() {
         preferences = store.startupPreferences()
-        location = LocationProvider(cache: store.loadFix())
+        NSTimeZone.resetSystemTimeZone()
+        let fix = store.startupFix(in: .current)
+        location = LocationProvider(cache: fix)
         location.onChange = { [weak self] acquired in
             guard let self else { return }
-            if acquired, let fix = self.location.state.cache { self.store.save(fix) }
+            if acquired, let fix = self.location.state.cache {
+                self.travelFailures = 0
+                self.store.save(fix)
+            } else if self.waitingForTravelLocation, self.location.state.activeID == nil {
+                self.travelFailures = min(4, self.travelFailures + 1)
+            }
             self.update()
         }
+        update()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         menu.autoenablesItems = false
         menu.delegate = self
         statusItem.menu = menu
+        loadTimetable()
         installObservers()
-        update()
-        menuWillOpen(menu)
+        populateMenu(now: Date())
         if let preferences, preferences.validationError == nil {
-            if preferences.locationMode == .automatic { location.refresh() }
+            refreshAutomaticLocation()
         } else {
             showSettings()
         }
@@ -83,9 +109,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         observe(.NSSystemTimeZoneDidChange, center: .default) { [weak self] in
             guard let self else { return }
             NSTimeZone.resetSystemTimeZone()
+            if let zone = self.location.requestZone, zone != TimeZone.current.identifier { self.location.cancel() }
+            self.travelFailures = 0
             self.update(refreshNotifications: true)
-            if self.preferences?.locationMode == .automatic {
-                if self.paused { self.locationRefreshPending = true } else { self.location.refresh() }
+            if self.paused && (self.systemSleeping || !self.waitingForTravelLocation) {
+                self.locationRefreshPending = true
+            } else {
+                self.refreshAutomaticLocation()
             }
         }
         observe(NSLocale.currentLocaleDidChangeNotification, center: .default) { [weak self] in
@@ -94,10 +124,17 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         }
         let workspace = NSWorkspace.shared.notificationCenter
         observe(NSWorkspace.willSleepNotification, center: workspace) { [weak self] in
-            self?.systemSleeping = true; self?.pause()
+            self?.systemSleeping = true
+            self?.scheduler.cancel()
+            self?.location.cancel()
         }
         observe(NSWorkspace.screensDidSleepNotification, center: workspace) { [weak self] in
-            self?.displaysSleeping = true; self?.pause()
+            guard let self else { return }
+            self.displaysSleeping = true
+            if !self.waitingForTravelLocation {
+                self.scheduler.cancel()
+                self.location.cancel()
+            }
         }
         observe(NSWorkspace.didWakeNotification, center: workspace) { [weak self] in
             self?.systemSleeping = false; self?.resume()
@@ -110,35 +147,56 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let token = center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }
         observers.append((center, token))
     }
-    private func pause() { scheduler.cancel(); location.cancel() }
     private func resume() {
-        guard !paused else { return }
         NSTimeZone.resetSystemTimeZone()
+        guard LocationRequestState.resumesOnWake(systemSleeping: systemSleeping, displaysSleeping: displaysSleeping,
+                                                 waitingForTravel: waitingForTravelLocation) else { return }
+        travelFailures = 0
         update(refreshNotifications: true)
-        if preferences?.locationMode == .automatic,
-           locationRefreshPending || location.state.cache?.isStale(at: Date()) != false {
+        if location.state.needsRefreshOnWake(at: Date(), deferred: locationRefreshPending, in: .current) {
             locationRefreshPending = false
-            location.refresh()
+            refreshAutomaticLocation()
         }
     }
 
+    private func refreshAutomaticLocation(userInitiated: Bool = false) {
+        guard preferences?.locationMode == .automatic, preferences?.validationError == nil, !systemSleeping,
+              userInitiated || !waitingForTravelLocation || !location.permissionBlocked else { return }
+        if userInitiated { travelFailures = 0 }
+        location.refresh(in: .current)
+    }
+
     private func update(now: Date = Date(), refreshNotifications: Bool = false, requestNotificationPermission: Bool = false) {
-        scheduler.cancel()
         let priorInputs = activeInputs
-        snapshot = nil; activeInputs = nil; currentPrayer = nil
-        defer { updateNotifications(force: refreshNotifications, requestPermission: requestNotificationPermission) }
+        let priorRollover = snapshot?.rollover
+        let retryAt = activeInputs == nil ? scheduler.scheduledDate : nil
+        scheduler.cancel()
+        currentPrayer = nil
+        let zone = TimeZone.current
+        activeInputs = preferences?.inputs(cache: location.state.cache, systemTimeZone: zone)
+        snapshot = activeInputs.map { cache.snapshot(at: now, inputs: $0) }
+        defer {
+            if menuIsOpen && (waitingForTravelLocation || activeInputs != priorInputs || priorRollover != snapshot?.rollover) {
+                populateMenu(now: now)
+            }
+            updateNotifications(force: refreshNotifications, requestPermission: requestNotificationPermission)
+        }
+
         guard let preferences, preferences.validationError == nil else { setTitle("Prayer · Check settings"); return }
-        guard let inputs = preferences.inputs(cache: location.state.cache, systemTimeZone: .current) else {
-            setTitle(location.state.activeID != nil ? "Prayer · Locating…" : "Prayer · Location needed")
+        guard let inputs = activeInputs, let snapshot else {
+            setTitle(waitingForTravelLocation ? location.state.waitingTitle :
+                     (location.state.activeID != nil ? "Prayer · Locating…" : "Prayer · Location needed"))
+            if waitingForTravelLocation,
+               location.state.shouldRetryTravel(in: zone, systemSleeping: systemSleeping, permissionBlocked: location.permissionBlocked) {
+                let date = retryAt ?? now.addingTimeInterval(LocationRequestState.retryDelay(afterFailures: travelFailures))
+                scheduler.schedule(at: date, tolerance: 3) { [weak self] in self?.refreshAutomaticLocation() }
+            }
             return
         }
-        activeInputs = inputs
-        if priorInputs?.timeZone != inputs.timeZone {
+        if priorInputs?.timeZone.identifier != inputs.timeZone.identifier {
             timeFormatter.timeZone = inputs.timeZone
             stampFormatter.timeZone = inputs.timeZone
         }
-        let snapshot = cache.snapshot(at: now, inputs: inputs)
-        self.snapshot = snapshot
         if let next = snapshot.nextPrayer(at: now) {
             currentPrayer = next
             let detail = preferences.displayMode == .clock ? timeFormatter.string(from: next.time) : Indicator.countdown(to: next.time, now: now)
@@ -170,12 +228,18 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     private func updateNotifications(force: Bool = false, requestPermission: Bool = false) {
         let options = preferences?.notifications ?? NotificationPreferences()
-        guard options.isEnabled || notificationController != nil else { return }
+        // A cold launch also reconciles an empty plan: the last process may have
+        // quit just after saving "off". Ordinary display ticks never read the queue.
+        guard force || options.isEnabled || notificationConfiguration?.preferences.isEnabled != false else { return }
         let configuration = NotificationConfiguration(inputs: activeInputs, rollover: snapshot?.rollover, preferences: options)
         guard force || requestPermission || notificationConfiguration != configuration else { return }
         notificationConfiguration = configuration
         if notificationController == nil { notificationController = NotificationController() }
-        notificationController?.update(snapshot: snapshot, preferences: options, timeZone: activeInputs?.timeZone, requestPermission: requestPermission)
+        notificationController?.onStatusChange = { [weak self] status in self?.notificationStatusRow?.title = status }
+        notificationController?.update(snapshot: snapshot, inputs: activeInputs, preferences: options)
+        if requestPermission {
+            notificationController?.requestPermission { [weak self] in self?.update(refreshNotifications: true) }
+        }
     }
 
     private func offerSettingsAfterFirstFix() {
@@ -218,14 +282,21 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private func setTitle(_ title: String) {
         guard title != lastTitle else { return }
         lastTitle = title
-        statusItem.button?.title = title
-        statusItem.button?.setAccessibilityLabel("Next prayer: \(title)")
+        statusItem?.button?.title = title
+        statusItem?.button?.setAccessibilityLabel("Next prayer: \(title)")
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         update()
-        menu.removeAllItems()
-        let now = Date()
+        populateMenu(now: Date())
+        menuIsOpen = true
+    }
+    func menuDidClose(_ menu: NSMenu) { menuIsOpen = false }
+
+    private func populateMenu(now: Date) {
+        for _ in 0..<informationRows { menu.removeItem(at: 0) }
+        informationRows = 0
+        notificationStatusRow = nil
         row("Today’s prayers", heading: true)
         let next = snapshot?.nextPrayer(at: now)
         if let today = snapshot?.today {
@@ -239,43 +310,72 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             } else if next == nil { row("Next prayer unavailable for these inputs.") }
         } else {
             for name in PrayerName.allCases { row("\(name.rawValue)    —") }
-            row(preferences == nil ? "Choose a location and calculation in Settings." : "Prayer times unavailable for these inputs.")
+            if waitingForTravelLocation {
+                row("Your Mac's time zone changed.")
+                row("Prayer times and reminders are paused.")
+            } else {
+                row(preferences == nil ? "Choose a location and calculation in Settings." : "Prayer times unavailable for these inputs.")
+            }
         }
-        menu.addItem(.separator())
+        addInformation(.separator())
         if let preferences {
             if let inputs = activeInputs {
                 let source = preferences.locationMode == .automatic ? "Automatic" : (preferences.locationLabel.isEmpty ? "Manual" : preferences.locationLabel)
                 row(String(format: "%@: %.4f, %.4f", source, inputs.point.latitude, inputs.point.longitude))
                 row("Time zone: \(inputs.timeZone.identifier) (\(preferences.locationMode == .automatic ? "system" : "manual"))")
-            } else if let zone = preferences.activeTimeZone(system: .current) {
+            } else if !waitingForTravelLocation, let zone = preferences.activeTimeZone(system: .current) {
                 row("Location unavailable · \(zone.identifier) (\(preferences.locationMode.rawValue))")
             }
-            if preferences.locationMode == .automatic {
+            if waitingForTravelLocation {
+                if location.permissionBlocked {
+                    row("PrayBar can't use your location.")
+                    row("Turn on Location Services for PrayBar in System Settings → Privacy & Security.")
+                    row("Then choose Refresh Location, or enter a location in Settings.")
+                } else if location.state.activeID != nil {
+                    row("Finding your location…")
+                } else {
+                    row(travelFailures > 0 ? "PrayBar will check again in a few minutes." : "PrayBar will try again while your Mac is awake.")
+                    row("Choose Refresh Location, or enter a location in Settings.")
+                }
+            } else if preferences.locationMode == .automatic {
                 row(location.state.status)
                 if let fix = location.state.cache {
                     row("Fix: \(stampFormatter.string(from: fix.acquiredAt))\(fix.isStale(at: now) ? " · stale" : "")")
                 }
             }
             row("\(preferences.method.label) · \(preferences.asr == .hanafi ? "Hanafi Asr" : "Standard Asr")")
-            if preferences.notifications.isEnabled { row(notificationController?.status ?? "Notifications pending.") }
+            if preferences.notifications.isEnabled, !waitingForTravelLocation {
+                notificationStatusRow = row(notificationController?.status ?? "Notifications pending.")
+            }
         } else { row("Location not configured.") }
-        menu.addItem(.separator())
-        let refresh = action("Refresh Location", selector: #selector(refreshLocation))
-        refresh.isEnabled = preferences?.locationMode == .automatic && location.state.activeID == nil
-        action("Settings…", selector: #selector(showSettings), key: ",")
-        action("Quit", selector: #selector(quit), key: "q")
+        addInformation(.separator())
+        if refreshItem == nil {
+            refreshItem = action("Refresh Location", selector: #selector(refreshLocation))
+            action("Settings…", selector: #selector(showSettings), key: ",")
+            action("Check for Updates…", selector: #selector(checkForUpdates))
+            action("Quit", selector: #selector(quit), key: "q")
+        }
+        refreshItem?.isEnabled = preferences?.locationMode == .automatic && location.state.activeID == nil
     }
-    private func row(_ title: String, heading: Bool = false) {
+
+    private func addInformation(_ item: NSMenuItem) {
+        menu.insertItem(item, at: informationRows)
+        informationRows += 1
+    }
+
+    @discardableResult private func row(_ title: String, heading: Bool = false) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
         if heading { item.attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.boldSystemFont(ofSize: 13)]) }
-        menu.addItem(item)
+        addInformation(item)
+        return item
     }
     @discardableResult private func action(_ title: String, selector: Selector, key: String = "") -> NSMenuItem {
         let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
         item.target = self; menu.addItem(item); return item
     }
-    @objc private func refreshLocation() { if preferences?.locationMode == .automatic { location.refresh() } }
+    @objc private func refreshLocation() { refreshAutomaticLocation(userInitiated: true) }
+    @objc private func checkForUpdates() { NSWorkspace.shared.open(URL(string: "https://praybar.com/")!) }
     @objc private func quit() { NSApplication.shared.terminate(nil) }
 
     @objc private func showSettings() {
@@ -305,14 +405,19 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private func save(_ draft: Preferences, launchAtLogin: Bool) -> String? {
         if let error = draft.validationError { return error }
         if let error = setLaunchAtLogin(launchAtLogin) { return error }
+        apply(draft)
+        return nil
+    }
+
+    func apply(_ draft: Preferences) {
         location.cancel()
         locationRefreshPending = false
+        travelFailures = 0
         preferences = draft
         store.save(draft)
         settingsWindow?.close()
         update(refreshNotifications: true, requestNotificationPermission: draft.notifications.isEnabled)
-        if draft.locationMode == .automatic, !paused { location.refresh() }
-        return nil
+        if !paused || waitingForTravelLocation { refreshAutomaticLocation(userInitiated: true) }
     }
     func windowWillClose(_ notification: Notification) {
         // Destroy the hosted form, including all SwiftUI state. No hidden settings tree.
@@ -320,11 +425,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         settingsWindow?.delegate = nil
         settingsWindow = nil
     }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let waiting = notificationController?.finishBeforeQuit { sender.reply(toApplicationShouldTerminate: true) }
+        return waiting == true ? .terminateLater : .terminateNow
+    }
     func applicationWillTerminate(_ notification: Notification) {
-        scheduler.cancel(); location.cancel()
+        scheduler.cancel(); location?.cancel()
         notificationController?.stop()
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
-        NSStatusBar.system.removeStatusItem(statusItem)
+        if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
     }
 }

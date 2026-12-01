@@ -1,4 +1,6 @@
+import CoreLocation
 import XCTest
+@testable import PrayBarAppSupport
 @testable import PrayBarCore
 
 final class LocationAndPreferencesTests: XCTestCase {
@@ -111,5 +113,131 @@ final class LocationAndPreferencesTests: XCTestCase {
         let decoded = try JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertEqual(decoded, original)
         XCTAssertFalse(decoded.notifications.isEnabled)
+    }
+
+    func testSameZoneCacheKeepsDrivingTheScheduleDuringAWakeFailureAndSleep() {
+        let amman = TimeZone(identifier: "Asia/Amman")!
+        let cached = LocationFix(point: fix(at: now).point, acquiredAt: now.addingTimeInterval(-86_401), timeZoneIdentifier: amman.identifier)
+        var state = LocationRequestState(cache: cached)
+        let preferences = Preferences()
+        let original = preferences.inputs(cache: cached, systemTimeZone: amman)
+        XCTAssertNotNil(original)
+        for denied in [false, true] {
+            let id = state.begin()!
+            XCTAssertEqual(preferences.inputs(cache: state.cache, systemTimeZone: amman), original)
+            XCTAssertTrue(state.finish(id: id, fix: nil, failure: denied ? "Location permission denied." : "Timed out."))
+            XCTAssertEqual(preferences.inputs(cache: state.cache, systemTimeZone: amman), original)
+            XCTAssertFalse(state.shouldRetryTravel(in: amman, systemSleeping: false, permissionBlocked: denied))
+        }
+        state.begin()
+        state.cancel()
+        XCTAssertEqual(preferences.inputs(cache: state.cache, systemTimeZone: amman), original)
+    }
+
+    func testZoneMismatchSurvivesCancellationRelaunchAndFailureUntilAReadingArrives() {
+        let amman = TimeZone(identifier: "Asia/Amman")!
+        let london = TimeZone(identifier: "Europe/London")!
+        let saved = LocationFix(point: fix(at: now).point, acquiredAt: now, timeZoneIdentifier: amman.identifier)
+        let name = "PrayBarTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PreferenceStore(defaults: defaults)
+        store.save(saved)
+        var state = LocationRequestState(cache: store.loadFix())
+        let preferences = Preferences()
+        XCTAssertNil(preferences.inputs(cache: state.cache, systemTimeZone: london))
+        let cancelled = state.begin()!
+        XCTAssertFalse(state.shouldRetryTravel(in: london, systemSleeping: false, permissionBlocked: false))
+        state.cancel()
+        XCTAssertFalse(state.finish(id: cancelled, fix: saved))
+        XCTAssertTrue(state.finish(id: state.begin()!, fix: nil, failure: "Location lookup failed."))
+        XCTAssertNil(preferences.inputs(cache: state.cache, systemTimeZone: london))
+        XCTAssertTrue(state.shouldRetryTravel(in: london, systemSleeping: false, permissionBlocked: false))
+        XCTAssertFalse(state.shouldRetryTravel(in: london, systemSleeping: true, permissionBlocked: false))
+        XCTAssertFalse(state.shouldRetryTravel(in: london, systemSleeping: false, permissionBlocked: true))
+        XCTAssertEqual(preferences.inputs(cache: state.cache, systemTimeZone: amman)?.point, saved.point)
+
+        let new = LocationFix(point: GeoPoint(latitude: 51.5074, longitude: -0.1278), acquiredAt: now, timeZoneIdentifier: london.identifier)
+        XCTAssertTrue(state.finish(id: state.begin()!, fix: new))
+        XCTAssertEqual(preferences.inputs(cache: state.cache, systemTimeZone: london)?.point, new.point)
+        XCTAssertFalse(state.shouldRetryTravel(in: london, systemSleeping: false, permissionBlocked: false))
+    }
+
+    func testFreshSameZoneReadingUsesTheMeasuredPointAndManualLocationIgnoresIt() {
+        let zone = TimeZone(identifier: "Atlantic/Reykjavik")!
+        let old = LocationFix(point: GeoPoint(latitude: 65.720, longitude: -18.10), acquiredAt: now, timeZoneIdentifier: zone.identifier)
+        let new = LocationFix(point: GeoPoint(latitude: 65.736, longitude: -18.10), acquiredAt: now, timeZoneIdentifier: zone.identifier)
+        var state = LocationRequestState(cache: old)
+        var preferences = Preferences()
+        let before = preferences.inputs(cache: state.cache, systemTimeZone: zone)!
+        XCTAssertTrue(state.finish(id: state.begin()!, fix: new))
+        let after = preferences.inputs(cache: state.cache, systemTimeZone: zone)!
+        XCTAssertEqual(after.point, new.point)
+
+        let day = before.calendar.date(from: DateComponents(year: 2026, month: 6, day: 21))!
+        XCTAssertNotNil(PrayerCalculator.calculate(day: day, inputs: before))
+        XCTAssertNil(PrayerCalculator.calculate(day: day, inputs: after))
+
+        preferences.locationMode = .manual
+        preferences.manualPoint = old.point
+        preferences.manualTimeZone = zone.identifier
+        XCTAssertEqual(preferences.inputs(cache: new, systemTimeZone: TimeZone(identifier: "Europe/London")!), before)
+    }
+
+    func testMinimalFreshReadingSurvivesBackwardCorrectionDuringRequest() throws {
+        for stamp in [now.addingTimeInterval(-7200), now.addingTimeInterval(86_400)] {
+            let reading = CLLocation(coordinate: .init(latitude: 51.5, longitude: -0.12), altitude: 0,
+                                     horizontalAccuracy: 10, verticalAccuracy: -1, timestamp: stamp)
+            let invalid = CLLocation(coordinate: .init(latitude: 0, longitude: 0), altitude: 0,
+                                     horizontalAccuracy: -1, verticalAccuracy: -1, timestamp: now)
+            let fix = try XCTUnwrap(LocationProvider.reading(from: [reading, invalid], zone: "Europe/London"))
+            XCTAssertEqual(fix.acquiredAt, stamp)
+            XCTAssertEqual(fix.point, GeoPoint(latitude: 51.5, longitude: -0.12))
+            XCTAssertEqual(fix.timeZoneIdentifier, "Europe/London")
+        }
+    }
+
+    func testMinimalDistinctZoneNamesWithIdenticalRulesSuspendTheTimetable() throws {
+        for (from, to) in [("Africa/Abidjan", "Atlantic/Reykjavik"), ("Africa/Accra", "Africa/Abidjan"),
+                           ("Europe/Kiev", "Europe/Kyiv")] {
+            let saved = LocationFix(point: fix(at: now).point, acquiredAt: now, timeZoneIdentifier: from)
+            let zone = try XCTUnwrap(TimeZone(identifier: to))
+            XCTAssertNil(Preferences().inputs(cache: saved, systemTimeZone: zone))
+        }
+    }
+
+    func testWakeUsesThePublicFreshMissingStaleAndDeferredRules() {
+        let zone = TimeZone(identifier: "Asia/Amman")!
+        let state = LocationRequestState(cache: fix(at: now))
+        XCTAssertFalse(state.needsRefreshOnWake(at: now, deferred: false, in: zone))
+        XCTAssertTrue(state.needsRefreshOnWake(at: now, deferred: true, in: zone))
+        XCTAssertTrue(state.needsRefreshOnWake(at: now.addingTimeInterval(86_400), deferred: false, in: zone))
+        XCTAssertTrue(LocationRequestState().needsRefreshOnWake(at: now, deferred: false, in: zone))
+        XCTAssertFalse(LocationRequestState.resumesOnWake(systemSleeping: false, displaysSleeping: true, waitingForTravel: false))
+        XCTAssertTrue(LocationRequestState.resumesOnWake(systemSleeping: false, displaysSleeping: true, waitingForTravel: true))
+        XCTAssertFalse(LocationRequestState.resumesOnWake(systemSleeping: true, displaysSleeping: false, waitingForTravel: true))
+        XCTAssertEqual((1...6).map(LocationRequestState.retryDelay), [60, 120, 300, 900, 900, 900])
+    }
+
+    func testLegacyOfflineUpgradeRecordsStartupZoneAndKeepsThePublicTimetable() throws {
+        let name = "PrayBarTests.\(UUID())"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(Data("""
+            {"point":{"latitude":40.7128,"longitude":-74.006},"acquiredAt":817000000}
+            """.utf8), forKey: "location.v1")
+        let store = PreferenceStore(defaults: defaults)
+        let old = try XCTUnwrap(store.loadFix())
+        XCTAssertNil(old.timeZoneIdentifier)
+        let newYork = TimeZone(identifier: "America/New_York")!
+        let london = TimeZone(identifier: "Europe/London")!
+        let restored = try XCTUnwrap(store.startupFix(in: newYork))
+        XCTAssertEqual(restored.timeZoneIdentifier, newYork.identifier)
+        XCTAssertEqual(restored.point, old.point)
+        XCTAssertEqual(restored.acquiredAt, old.acquiredAt)
+        XCTAssertEqual(Preferences().inputs(cache: restored, systemTimeZone: newYork)?.point, old.point)
+        let relaunched = PreferenceStore(defaults: defaults).startupFix(in: london)
+        XCTAssertEqual(relaunched?.timeZoneIdentifier, newYork.identifier)
+        XCTAssertNil(Preferences().inputs(cache: relaunched, systemTimeZone: london))
     }
 }

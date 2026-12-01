@@ -109,7 +109,7 @@ public final class ScheduleCache {
 
 public enum Indicator {
     public static func countdown(to prayer: Date, now: Date) -> String {
-        let minutes = max(0, Int(floor(prayer.timeIntervalSince(now) / 60)))
+        let minutes = max(0, Int(ceil(prayer.timeIntervalSince(now) / 60)))
         return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
     public static func nextUpdate(now: Date, snapshot: ScheduleSnapshot, mode: DisplayMode) -> Date {
