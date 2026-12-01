@@ -255,7 +255,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         guard force || requestPermission || notificationConfiguration != configuration else { return }
         notificationConfiguration = configuration
         if notificationController == nil { notificationController = NotificationController() }
-        notificationController?.onAuthorizationChange = { [weak self] in self?.refreshPanel(now: Date()) }
         notificationController?.onStatusChange = { [weak self] status in
             self?.notificationStatusRow?.title = status
         }
@@ -318,7 +317,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             controller.view.settings.invoke = { [weak self] in self?.showSettings() }
             controller.view.quit.invoke = { [weak self] in self?.quit() }
             controller.didClose = { [weak self] in
-                if let self, self.preferences?.displayMode == .clock, let snapshot = self.snapshot {
+                guard let self else { return }
+                self.notificationController?.onAuthorizationChange = nil
+                if self.preferences?.displayMode == .clock, let snapshot = self.snapshot {
                     self.scheduleDisplay(now: Date(), snapshot: snapshot)
                 }
             }
@@ -327,6 +328,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let now = Date()
         update(now: now)
         panel?.open(panelState(now: now))
+        if panel?.isOpen == true {
+            notificationController?.onAuthorizationChange = { [weak self] in self?.refreshPanel(now: Date()) }
+        }
         if preferences?.displayMode == .clock, let snapshot { scheduleDisplay(now: now, snapshot: snapshot) }
     }
 

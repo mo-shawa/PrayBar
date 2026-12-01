@@ -64,6 +64,16 @@ final class PanelRenderTests: XCTestCase {
         if let directory {
             let json = try JSONSerialization.data(withJSONObject: measurements, options: [.prettyPrinted, .sortedKeys])
             try json.write(to: directory.appendingPathComponent("frames.json"))
+            if #available(macOS 14.4, *) {
+                let frame = panel.window.frame
+                panel.close()
+                try await Task.sleep(nanoseconds: 250_000_000)
+                panel.window.appearance = NSAppearance(named: .accessibilityHighContrastDarkAqua)
+                panel.open(PanelFixture.lookupFailed.state())
+                panel.window.setFrame(frame, display: true)
+                try await Task.sleep(nanoseconds: 300_000_000)
+                try await capture(panel.window, backdrop: backdrop, to: directory.appendingPathComponent("reopened-dark.png"))
+            }
             backdrop.orderOut(nil)
             try await verifyDisplays(panel, directory: directory)
         }
@@ -119,7 +129,14 @@ final class PanelRenderTests: XCTestCase {
                 placements.append("\(screen.localizedName) at \(screen.backingScaleFactor)×, pointer x=\(x), window \(panel.window.frame)")
             }
         }
-        panel.close()
+        let outside = NSWindow(contentRect: NSRect(x: 80, y: 100, width: 40, height: 40), styleMask: .borderless, backing: .buffered, defer: false)
+        outside.orderFrontRegardless()
+        defer { outside.orderOut(nil) }
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 10, y: 10), modifierFlags: [],
+                                                     timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: outside.windowNumber,
+                                                     context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+        NSApp.sendEvent(click)
+        XCTAssertFalse(panel.isOpen, "Outside click closes the live panel")
         try await Task.sleep(nanoseconds: 250_000_000)
         func layerCounts(_ view: NSView) -> Int {
             (view.layer == nil ? 0 : 1) + view.subviews.reduce(0) { $0 + layerCounts($1) }

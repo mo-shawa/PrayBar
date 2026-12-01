@@ -5,6 +5,7 @@ import XCTest
 
 enum PanelFixture: String, CaseIterable {
     case normal, sunrise, tomorrow, waiting, lookupFailed, denied, deniedAfterTravel, manual, notificationsOn, notificationsDenied
+    case previousEvening, nextUnavailable
     case matched, mosquePaused, longManual, longSaved, locating, noLocation, unavailable, invalid, refreshing
 
     func state() -> PanelState {
@@ -23,7 +24,8 @@ enum PanelFixture: String, CaseIterable {
         var placeZone = zone
         switch self {
         case .sunrise: nowMinutes = 354
-        case .tomorrow: nowMinutes = 1200
+        case .tomorrow, .nextUnavailable: nowMinutes = 1200
+        case .previousEvening: nowMinutes = 5
         case .matched: mosque = .matched
         case .mosquePaused: mosque = .paused(home: "Amman"); placeZone = TimeZone(identifier: "Europe/London")!
         case .lookupFailed, .longSaved:
@@ -63,8 +65,9 @@ enum PanelFixture: String, CaseIterable {
         let now = day.addingTimeInterval(TimeInterval(nowMinutes * 60))
         let hasTimes = ![.waiting, .deniedAfterTravel, .noLocation, .locating, .unavailable, .invalid].contains(self)
         let minutes = self == .matched ? [309, 384, 746, 949, 1108, 1183] : [309, self == .sunrise ? 384 : 390, 747, 948, 1101, 1178]
-        let snapshot = ScheduleSnapshot(previous: nil, today: hasTimes ? schedule(day, minutes: minutes) : nil,
-                                        tomorrow: hasTimes ? schedule(tomorrow, minutes: [310, 391, 747, 947, 1100, 1176]) : nil, rollover: tomorrow)
+        let previous = self == .previousEvening ? schedule(day.addingTimeInterval(-86400), minutes: [309, 390, 747, 948, 1380, 1470]) : nil
+        let snapshot = ScheduleSnapshot(previous: previous, today: hasTimes ? schedule(day, minutes: minutes) : nil,
+                                        tomorrow: hasTimes && self != .nextUnavailable ? schedule(tomorrow, minutes: [310, 391, 747, 947, 1100, 1176]) : nil, rollover: tomorrow)
         let place = PanelPlace.make(preferences: prefs, location: location, blocked: blocked, zone: placeZone,
                                     mosque: mosque, clock: clock.string(from:))
         return PanelState.make(snapshot: snapshot, next: snapshot.upcomingStop(at: now), now: now, place: place,
@@ -80,6 +83,8 @@ final class PanelFixtureTests: XCTestCase {
             XCTAssertEqual(value.times.count, 6, fixture.rawValue)
             XCTAssertEqual(value.heading, fixture == .matched ? "Mosque times" : "Prayer times")
             switch fixture {
+            case .previousEvening: XCTAssertEqual(value.date, "Yesterday · Wed 30 Sep"); XCTAssertEqual(value.name, "Isha")
+            case .nextUnavailable: XCTAssertEqual(value.name, "Next unavailable"); XCTAssertFalse(value.times.contains("—"))
             case .normal: XCTAssertEqual(value.countdown, "in 42 min")
             case .sunrise: XCTAssertEqual(value.countdown, "in 30 min · Fajr ends")
             case .tomorrow: XCTAssertEqual(value.date, "Tomorrow · Fri 2 Oct"); XCTAssertEqual(value.name, "Fajr")

@@ -33,6 +33,16 @@ final class DisplayStopTests: XCTestCase {
         XCTAssertEqual(result?.timetable, next)
     }
 
+    func testTiedPreviousIshaAndCurrentFajrKeepTheCandidateDayPriority() {
+        let previous = schedule(now.addingTimeInterval(-86400), shift: 9 * 3600)
+        let today = schedule(now)
+        let snapshot = ScheduleSnapshot(previous: previous, today: today, tomorrow: nil, rollover: now.addingTimeInterval(86400))
+        let beforeFajr = today.prayers[0].time.addingTimeInterval(-60)
+        XCTAssertEqual(previous.prayers.last?.time, today.prayers[0].time)
+        XCTAssertEqual(snapshot.nextPrayer(at: beforeFajr)?.name, .fajr)
+        XCTAssertEqual(snapshot.upcomingStop(at: beforeFajr)?.stop, .prayer(.fajr))
+    }
+
     func testPreviousEveningAndMissingCurrentDay() {
         let yesterday = schedule(now.addingTimeInterval(-86400), shift: 6 * 3600)
         let today = schedule(now)

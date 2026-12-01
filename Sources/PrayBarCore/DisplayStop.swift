@@ -34,7 +34,8 @@ public extension ScheduleSnapshot {
         guard today != nil else { return nil }
         // Compare actual instants. High-latitude evenings can overlap the following timetable.
         var earliest: UpcomingStop?
-        for day in [previous, today, tomorrow].compactMap({ $0 }) {
+        // As in nextPrayer, today owns exact ties with a neighbouring day.
+        for day in [today, previous, tomorrow].compactMap({ $0 }) {
             for stop in TimetableStop.timeline {
                 guard let time = day.time(for: stop), time > now else { continue }
                 if earliest.map({ time < $0.time }) ?? true {
