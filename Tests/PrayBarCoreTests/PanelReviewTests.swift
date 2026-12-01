@@ -5,21 +5,11 @@ import XCTest
 
 final class PanelReviewTests: XCTestCase {
     func testDateLineHeaderAndLateIshaUseDisplayedCivilDates() throws {
-        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-29T18:00:00Z"))
-        for (name, latitude, longitude) in [("Pacific/Apia", -13.8333, -171.75), ("Pacific/Kiritimati", 1.87, -157.43)] {
-            let zone = try XCTUnwrap(TimeZone(identifier: name))
-            let inputs = ScheduleInputs(point: .init(latitude: latitude, longitude: longitude), timeZone: zone,
-                                        method: .muslimWorldLeague, asr: .standard)
-            let snapshot = ScheduleCache().snapshot(at: now, inputs: inputs)
-            let formatter = DateFormatter()
-            formatter.timeZone = zone
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "EEE d MMM"
-            let next = try XCTUnwrap(snapshot.upcomingStop(at: now))
-            let state = PanelState.make(snapshot: snapshot, next: next, now: now, zone: zone, place: PanelFixture.normal.state().place,
-                                        notifications: .off, clock: { _ in "" }, date: formatter.string(from:))
+        for (fixture, noon) in [(PanelFixture.apia, "12:16"), (.kiritimati, "12:19")] {
+            let state = fixture.state()
             XCTAssertEqual(state.name, "Dhuhr")
-            XCTAssertEqual(state.date, "Mon 30 Nov", name)
+            XCTAssertEqual(state.date, "Mon 30 Nov")
+            XCTAssertEqual(state.clock, noon)
         }
         let late = PanelFixture.previousEvening.state()
         XCTAssertEqual(late.date, "Yesterday · Wed 30 Sep")
@@ -67,18 +57,8 @@ final class PanelReviewTests: XCTestCase {
 
     @MainActor func testLongNameExposesFullTextAndReservesActionSlot() {
         let view = PanelView()
-        let name = "San Pedro de Atacama, Antofagasta Region"
-        let prefs: Preferences = {
-            var prefs = Preferences()
-            prefs.locationMode = .manual
-            prefs.manualPoint = .init(latitude: -22.9, longitude: -68.2)
-            prefs.locationLabel = name
-            return prefs
-        }()
-        let place = PanelPlace.make(preferences: prefs, location: .init(cache: nil), blocked: false,
-                                    zone: .current, mosque: .calculated, clock: { _ in "" })
-        let state = PanelState.make(snapshot: nil, next: nil, now: Date(), zone: .current, place: place, notifications: .off,
-                                    clock: { _ in "" }, date: { _ in "" })
+        let state = PanelFixture.veryLongManual.state()
+        let name = state.place.title
         view.show(state)
         XCTAssertTrue(view.location.toolTip?.contains(name) == true)
         XCTAssertTrue(view.location.accessibilityLabel()?.contains(name) == true)
@@ -93,9 +73,6 @@ final class PanelReviewTests: XCTestCase {
         view.show(blocked)
         XCTAssertTrue(view.location.toolTip?.contains(blocked.place.title + blocked.place.detail) == true)
     }
-}
-
-extension PanelReviewTests {
     func testDisabledLegacySelectionDefaultsToStartAndKeepsCurrentLeadTime() throws {
         let name = "PrayBarTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -105,9 +82,6 @@ extension PanelReviewTests {
         PreferenceStore(defaults: defaults).toggleNotifications(in: &off)
         XCTAssertEqual(off, NotificationPreferences(atPrayer: true, reminderMinutes: 7))
     }
-}
-
-extension PanelReviewTests {
     @MainActor func testClosingPanelIgnoresKeyboardAndAccessibility() async throws {
         _ = NSApplication.shared
         let panel = PanelController(button: nil)
@@ -137,9 +111,6 @@ extension PanelReviewTests {
         XCTAssertFalse(panel.window.isVisible)
         XCTAssertNil(panel.window.contentView)
     }
-}
-
-extension PanelReviewTests {
     @MainActor func testForegroundNotificationUsesItsNamedApplication() throws {
         _ = NSApplication.shared
         let panel = PanelController(button: nil)

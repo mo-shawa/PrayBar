@@ -110,7 +110,13 @@ final class PanelRenderTests: XCTestCase {
         try key(43, text: ",", flags: .command)
         try key(12, text: "q", flags: .command)
         try key(53, text: "\u{1b}")
-        XCTAssertEqual(actions, ["toggle", "quit", "settings", "quit", "dismiss"])
+        panel.view.show(PanelFixture.notificationsDenied.state())
+        panel.view.notificationSettings.invoke = { actions.append("notification settings") }
+        panel.window.makeFirstResponder(panel.view.notifications)
+        try key(48, text: "\t")
+        XCTAssertTrue(panel.window.firstResponder === panel.view.notificationSettings)
+        try key(36, text: "\r")
+        XCTAssertEqual(actions, ["toggle", "quit", "settings", "quit", "dismiss", "notification settings"])
     }
 
     /// Runs with the capture harness, so routine tests never order windows on a user's desktop.
