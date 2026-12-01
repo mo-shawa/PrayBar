@@ -255,9 +255,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         guard force || requestPermission || notificationConfiguration != configuration else { return }
         notificationConfiguration = configuration
         if notificationController == nil { notificationController = NotificationController() }
+        notificationController?.onAuthorizationChange = { [weak self] in self?.refreshPanel(now: Date()) }
         notificationController?.onStatusChange = { [weak self] status in
             self?.notificationStatusRow?.title = status
-            self?.refreshPanel(now: Date())
         }
         notificationController?.update(snapshot: snapshot, inputs: activeInputs, preferences: options)
         if requestPermission {

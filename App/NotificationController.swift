@@ -28,7 +28,10 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     }()
     private var authorizationCheck: Task<Void, Never>?
     private(set) var permissionPrompt: Task<Void, Never>?
-    private(set) var authorizationStatus: UNAuthorizationStatus?
+    var onAuthorizationChange: (() -> Void)?
+    private(set) var authorizationStatus: UNAuthorizationStatus? {
+        didSet { if oldValue != authorizationStatus { onAuthorizationChange?() } }
+    }
     private var retryScheduling = false
     private var adding = false
     private(set) var work: Task<Void, Never>?

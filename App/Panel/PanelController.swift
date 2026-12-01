@@ -52,8 +52,8 @@ private final class OpaqueSurface: PanelPart {
 final class PanelController {
     let view = PanelView()
     let window: TimetablePanel
-    private let root = NSView(frame: .init(origin: .zero, size: PanelView.size))
-    private let surface: NSView
+    private let root = PanelPart(frame: .init(origin: .zero, size: PanelView.size))
+    private var surface: NSView?
     private let solid = OpaqueSurface(frame: .init(origin: .zero, size: PanelView.size))
     private var monitors: [Any] = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -65,22 +65,6 @@ final class PanelController {
         self.button = button
         let rect = NSRect(origin: .zero, size: PanelView.size)
         window = TimetablePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        if #available(macOS 26, *) {
-            let glass = NSGlassEffectView(frame: rect)
-            glass.style = .regular
-            glass.cornerRadius = 16
-            surface = glass
-        } else {
-            let material = NSVisualEffectView(frame: rect)
-            material.material = .popover
-            material.blendingMode = .behindWindow
-            material.state = .active
-            material.wantsLayer = true
-            material.layer?.cornerRadius = 16
-            material.layer?.masksToBounds = true
-            surface = material
-        }
-        root.addSubview(surface)
         root.addSubview(solid)
         root.addSubview(view)
         window.isFloatingPanel = true
@@ -111,9 +95,8 @@ final class PanelController {
               y: visible.maxY - 1 - PanelView.size.height, width: PanelView.size.width, height: PanelView.size.height)
     }
 
-    func open(_ state: PanelState) {
+    func open(_ state: PanelState, mouse: NSPoint = NSEvent.mouseLocation) {
         guard !isOpen else { return }
-        let mouse = NSEvent.mouseLocation
         let icon = button.flatMap { button in button.window?.convertToScreen(button.convert(button.bounds, to: nil)) }
         let mouseScreen = NSScreen.screens.first { $0.frame.contains(mouse) && mouse.y >= $0.visibleFrame.maxY - 2 }
         guard let screen = mouseScreen ?? button?.window?.screen ?? NSScreen.main else { return }
@@ -122,6 +105,11 @@ final class PanelController {
             center = icon.midX
         } else { center = mouseScreen != nil ? mouse.x : screen.visibleFrame.midX }
         isOpen = true
+        if surface == nil {
+            let material = makeSurface()
+            root.addSubview(material, positioned: .below, relativeTo: solid)
+            surface = material
+        }
         window.contentView = root
         refreshMaterial()
         view.show(state)
@@ -146,9 +134,40 @@ final class PanelController {
         fade(to: 0, duration: 0.2) { [weak self] in
             guard let self, !self.isOpen else { return }
             self.window.orderOut(nil)
-            // Retain the controls and their state; release the window's backing tree.
             self.window.contentView = nil
+            // AppKit's glass and switch have private always-backed views. Release
+            // their artwork between sessions and keep the actual controls, focus
+            // order, labels, timetable, and NSPanel for the next opening.
+            self.surface?.removeFromSuperview()
+            self.surface = nil
+            self.releaseBacking(of: self.root)
         }
+    }
+
+    private func makeSurface() -> NSView {
+        let rect = root.bounds
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView(frame: rect)
+            glass.style = .regular
+            glass.cornerRadius = 16
+            return glass
+        } else {
+            let material = NSVisualEffectView(frame: rect)
+            material.material = .popover
+            material.blendingMode = .behindWindow
+            material.state = .active
+            material.wantsLayer = true
+            material.layer?.cornerRadius = 16
+            material.layer?.masksToBounds = true
+            return material
+        }
+    }
+
+    private func releaseBacking(of view: NSView) {
+        for child in view.subviews where child is PanelPart || child is PanelRow {
+            releaseBacking(of: child)
+        }
+        view.layer = nil
     }
 
     private func fade(to alpha: CGFloat, duration: TimeInterval, completion: (() -> Void)? = nil) {
@@ -167,7 +186,7 @@ final class PanelController {
     private func refreshMaterial() {
         let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         solid.isHidden = !opaque
-        surface.isHidden = opaque
+        surface?.isHidden = opaque
     }
 
     private func installMonitors() {

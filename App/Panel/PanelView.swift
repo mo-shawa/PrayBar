@@ -83,14 +83,18 @@ final class PanelView: PanelPart {
     private let card = Card(8, 40, 288, 114)
     private let summary = PanelPart(6, 10, 276, 35)
     private let disc = Disc(6, 2.5, 30, 30)
-    private let glyph = NSImageView(frame: .init(x: 6.5, y: 6.5, width: 17, height: 17))
+    private let glyph = PanelSymbol(frame: .init(x: 6.5, y: 6.5, width: 17, height: 17))
     private let name = PanelLabel(.init(x: 46, y: 0, width: 138, height: 19), size: 15)
     private let countdown = PanelLabel(.init(x: 46, y: 19, width: 138, height: 16), size: 12)
     private let time = PanelLabel(.init(x: 194, y: 2.5, width: 76, height: 30), size: 25, alignment: .right)
     private let timeline = DayLine(6, 59, 276, 46)
     private let stops = TimetableStop.timeline.indices.map(StopView.init)
-    private let refresh = NSImageView(frame: .init(x: 265, y: 7.5, width: 15, height: 15))
-    private let toggle = NSSwitch()
+    private let refresh = PanelSymbol(frame: .init(x: 265, y: 7.5, width: 15, height: 15))
+    private let switchSlot = PanelPart(256, 7.5, 26, 15)
+    private var toggle: NSSwitch?
+    // Neutral tint over live glass keeps text contrast close to Option A on vivid wallpapers.
+    private let glassTint = PanelColor.adaptive(.init(srgbRed: 0.92, green: 0.91, blue: 0.91, alpha: 0.5),
+                                               .init(srgbRed: 0.094, green: 0.094, blue: 0.118, alpha: 0.67))
     private(set) var state: PanelState?
 
     init() {
@@ -113,6 +117,7 @@ final class PanelView: PanelPart {
         for view in [header, summary] {
             view.setAccessibilityElement(true)
             view.setAccessibilityRole(.staticText)
+            view.setAccessibilityChildren([])
         }
         timeline.setAccessibilityRole(.group)
         timeline.setAccessibilityElement(true)
@@ -125,15 +130,37 @@ final class PanelView: PanelPart {
         refresh.contentTintColor = PanelColor.secondary
         refresh.setAccessibilityElement(false)
         location.addSubview(refresh)
-        toggle.controlSize = .mini
-        toggle.sizeToFit()
-        toggle.setFrameOrigin(NSPoint(x: 282 - toggle.frame.width, y: (30 - toggle.frame.height) / 2))
-        toggle.setAccessibilityElement(false)
-        notifications.addSubview(toggle)
+        notifications.addSubview(switchSlot)
         for row in controls { row.setAccessibilityChildren([]) }
         notifications.setAccessibilityRole(.checkBox)
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil else {
+            toggle?.removeFromSuperview()
+            toggle = nil
+            return
+        }
+        guard toggle == nil else { return }
+        let toggle = NSSwitch()
+        self.toggle = toggle
+        toggle.controlSize = .mini
+        toggle.sizeToFit()
+        // macOS 27 supplies a 54 × 24 alignment box even for a mini switch.
+        // Fit its centered 36 × 16 track to the prototype, retaining native artwork.
+        let box = toggle.bounds
+        switchSlot.bounds = box.size == NSSize(width: 54, height: 24) ? box.insetBy(dx: 9, dy: 4) : box
+        switchSlot.addSubview(toggle)
+        toggle.setAccessibilityElement(false)
+        toggle.state = state?.notifications == .on ? .on : .off
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        glassTint.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 16, yRadius: 16).fill()
+    }
 
     func show(_ value: PanelState) {
         let old = state
@@ -147,14 +174,18 @@ final class PanelView: PanelPart {
         if old?.clock != value.clock { time.set(value.clock, weight: .light) }
         if old?.countdown != value.countdown { countdown.set(value.countdown, color: PanelColor.secondary) }
         if old?.countdown != value.countdown || old?.clock != value.clock || old?.name != value.name {
-            summary.setAccessibilityValue("\(value.name), \(value.countdown), \(value.clock)")
+            let prefix = value.stop == nil ? "" : "Next: "
+            summary.setAccessibilityValue("\(prefix)\(value.name), \(value.countdown), \(value.clock)")
         }
         if old == nil || old?.stop != value.stop {
             glyph.image = panelSymbol(value.stop?.symbol ?? "clock", size: 15)
         }
         let next = value.stop.flatMap { TimetableStop.timeline.firstIndex(of: $0) }
         if old == nil || old?.stop != value.stop || old?.times != value.times {
+            let prior = old?.stop.flatMap { TimetableStop.timeline.firstIndex(of: $0) }
             for (i, view) in stops.enumerated() {
+                guard old == nil || old?.times[i] != value.times[i] || (i == next) != (i == prior) ||
+                        (i < (next ?? 0)) != (i < (prior ?? 0)) else { continue }
                 let stop = TimetableStop.timeline[i]
                 view.name.set(stop.title, weight: i == next ? .semibold : .regular, color: i == next ? PanelColor.link : PanelColor.secondary)
                 view.clock.set(value.times[i], weight: i == next ? .semibold : .regular, color: i < (next ?? 0) ? PanelColor.secondary : PanelColor.label)
@@ -170,9 +201,9 @@ final class PanelView: PanelPart {
         if old?.notifications != value.notifications {
             let blocked = value.notifications == .denied
             notifications.text.set(blocked ? "Notifications blocked" : "Notifications")
-            toggle.state = value.notifications == .on ? .on : .off
+            toggle?.state = value.notifications == .on ? .on : .off
             notifications.setAccessibilityLabel(blocked ? "Notifications blocked. Open notification settings" : "Prayer notifications")
-            notifications.setAccessibilityValue(toggle.state == .on ? 1 : 0)
+            notifications.setAccessibilityValue(value.notifications == .on ? 1 : 0)
             notifications.toolTip = blocked ? "Allow PrayBar in System Settings → Notifications." : "Turn prayer notifications on or off"
         }
         state = value

@@ -61,12 +61,26 @@ final class PanelLabel: PanelPart {
     }
 }
 
+/// App-owned image slot, drawn at the symbol's natural aspect ratio.
+final class PanelSymbol: PanelPart {
+    var image: NSImage? { didSet { needsDisplay = true } }
+    var contentTintColor = PanelColor.label { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let image = image?.withSymbolConfiguration(.init(paletteColors: [contentTintColor])),
+              image.size.width > 0, image.size.height > 0 else { return }
+        let scale = min(1, bounds.width / image.size.width, bounds.height / image.size.height)
+        let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
+        let rect = NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+}
+
 func panelSymbol(_ name: String, size: CGFloat) -> NSImage? {
     NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .regular))
 }
 
 final class PanelRow: NSButton {
-    let icon = NSImageView(frame: NSRect(x: 6, y: 6, width: 18, height: 18))
+    let icon = PanelSymbol(frame: NSRect(x: 6, y: 6, width: 18, height: 18))
     let text = PanelLabel(NSRect(x: 32, y: 0, width: 188, height: 30), size: 13)
     let hint = PanelLabel(NSRect(x: 224, y: 0, width: 58, height: 30), size: 12, alignment: .right)
     private var hover = false
@@ -80,6 +94,9 @@ final class PanelRow: NSButton {
         self.title = ""
         isBordered = false
         focusRingType = .exterior
+        setButtonType(.momentaryPushIn)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         setAccessibilityLabel(title)
         icon.image = panelSymbol(symbol, size: 14)
         icon.contentTintColor = PanelColor.label

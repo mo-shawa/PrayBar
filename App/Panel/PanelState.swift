@@ -82,7 +82,8 @@ struct PanelState: Equatable {
         else if let day, day.day == snapshot?.previous?.day { relative = "Yesterday · " }
         else { relative = "" }
         let unavailable: String
-        if waiting { unavailable = "Waiting for location" }
+        if day != nil { unavailable = "Next unavailable" }
+        else if waiting { unavailable = "Waiting for location" }
         else if place.action == .waiting { unavailable = "Locating…" }
         else if place.action == .retry || place.action == .allow { unavailable = "Location needed" }
         else { unavailable = "Times unavailable" }
