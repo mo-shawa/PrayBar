@@ -59,7 +59,38 @@ struct PanelPlace: Equatable {
     }
 }
 
-enum PanelNotifications: Equatable { case off, on, denied }
+enum PanelNotifications: Equatable {
+    case off, on, denied, awaitingPermission, permissionNeeded, paused, noTimetable, noUpcoming, checking
+    case failed(String)
+
+    var title: String {
+        switch self {
+        case .off, .on: return "Notifications"
+        case .denied: return "Notifications blocked"
+        case .awaitingPermission: return "Awaiting permission"
+        case .permissionNeeded: return "Permission needed"
+        case .paused: return "Reminders paused"
+        case .noTimetable: return "Timetable needed"
+        case .noUpcoming: return "No upcoming reminders"
+        case .checking: return "Checking reminders"
+        case .failed: return "Reminder error"
+        }
+    }
+    var detail: String {
+        switch self {
+        case .off: return "Prayer notifications are off."
+        case .on: return "Prayer notifications are enabled."
+        case .denied: return "Allow PrayBar in System Settings → Notifications."
+        case .awaitingPermission: return "Waiting for your answer to the notification permission request."
+        case .permissionNeeded: return "Allow notifications to receive reminders. Activate to request permission."
+        case .paused: return "Reminders are paused until PrayBar confirms your location in this time zone."
+        case .noTimetable: return "Notifications need an available timetable."
+        case .noUpcoming: return "No upcoming prayer notifications."
+        case .checking: return "Checking whether prayer reminders are scheduled."
+        case let .failed(message): return message
+        }
+    }
+}
 
 struct PanelState: Equatable {
     let heading: String
@@ -69,30 +100,53 @@ struct PanelState: Equatable {
     let clock: String
     let stop: TimetableStop?
     let times: [String]
+    let otherDates: [String?]
     var progress: Double
     let place: PanelPlace
     let notifications: PanelNotifications
 
-    static func make(snapshot: ScheduleSnapshot?, next: UpcomingStop?, now: Date, place: PanelPlace,
+    static func locationTitle(waiting: Bool, blocked: Bool, locating: Bool) -> String {
+        if blocked { return "Location needed" }
+        if waiting { return "Waiting for location" }
+        return locating ? "Locating…" : "Location needed"
+    }
+
+    static func make(snapshot: ScheduleSnapshot?, next: UpcomingStop?, now: Date, zone: TimeZone, place: PanelPlace,
                      notifications: PanelNotifications, mosque: MosqueTimetable = .calculated,
                      waiting: Bool = false, clock: (Date) -> String, date: (Date) -> String) -> Self {
         let day = next?.timetable ?? snapshot?.today
-        let relative: String
-        if let day, day.day == snapshot?.tomorrow?.day { relative = "Tomorrow · " }
-        else if let day, day.day == snapshot?.previous?.day { relative = "Yesterday · " }
-        else { relative = "" }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        // Dhuhr belongs to the displayed prayer day even when its calculation key
+        // is a day away across the date line, or Isha lands after midnight.
+        let civilDay = calendar.startOfDay(for: day?.time(for: .prayer(.dhuhr)) ?? now)
+        let distance = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: civilDay).day
+        let relative = distance == 1 ? "Tomorrow · " : distance == -1 ? "Yesterday · " : ""
+        var times: [String] = []
+        var otherDates: [String?] = []
+        for stop in TimetableStop.timeline {
+            guard let instant = day?.time(for: stop) else {
+                times.append("—")
+                otherDates.append(nil)
+                continue
+            }
+            let offset = calendar.dateComponents([.day], from: civilDay, to: calendar.startOfDay(for: instant)).day ?? 0
+            let mark = offset == 0 ? "" : offset == 1 ? "⁺¹" : offset == -1 ? "⁻¹" : "*"
+            times.append(clock(instant) + mark)
+            otherDates.append(offset == 0 ? nil : date(instant))
+        }
         let unavailable: String
         if day != nil { unavailable = "Next unavailable" }
-        else if waiting { unavailable = "Waiting for location" }
-        else if place.action == .waiting { unavailable = "Locating…" }
-        else if place.action == .retry || place.action == .allow { unavailable = "Location needed" }
+        else if waiting || [.waiting, .retry, .allow].contains(place.action) {
+            unavailable = locationTitle(waiting: waiting, blocked: place.action == .allow, locating: place.action == .waiting)
+        }
         else { unavailable = "Times unavailable" }
         return Self(heading: mosque == .matched ? "Mosque times" : "Prayer times",
-                    date: relative + date(day?.day ?? now), name: next?.stop.title ?? unavailable,
+                    date: relative + date(civilDay), name: next?.stop.title ?? unavailable,
                     countdown: next.map { countdown(to: $0, now: now) } ?? (waiting ? "Times paused" : "Check settings"),
                     clock: next.map { clock($0.time) } ?? "—", stop: next?.stop,
-                    times: TimetableStop.timeline.map { day?.time(for: $0).map(clock) ?? "—" },
-                    progress: progress(to: next, now: now), place: place, notifications: notifications)
+                    times: times, otherDates: otherDates,
+                    progress: progress(to: next, day: day, now: now), place: place, notifications: notifications)
     }
 
     static func countdown(to next: UpcomingStop, now: Date) -> String {
@@ -103,10 +157,16 @@ struct PanelState: Equatable {
     }
 
     /// Position in the five equal spaces between the six dots.
-    static func progress(to next: UpcomingStop?, now: Date) -> Double {
-        guard let next, let index = TimetableStop.timeline.firstIndex(of: next.stop), index > 0,
-              let start = next.timetable.time(for: TimetableStop.timeline[index - 1]) else { return 0 }
-        let fraction = min(1, max(0, now.timeIntervalSince(start) / next.time.timeIntervalSince(start)))
-        return (Double(index - 1) + fraction) / 5
+    static func progress(to next: UpcomingStop?, day: DaySchedule? = nil, now: Date) -> Double {
+        guard let next else {
+            guard let last = day?.prayers.last, now >= last.time else { return 0 }
+            return 1
+        }
+        let stops = TimetableStop.timeline
+        guard let end = stops.firstIndex(of: next.stop),
+              let start = stops[..<end].lastIndex(where: { next.timetable.time(for: $0) != nil }),
+              let time = next.timetable.time(for: stops[start]) else { return 0 }
+        let fraction = min(1, max(0, now.timeIntervalSince(time) / next.time.timeIntervalSince(time)))
+        return (Double(start) + Double(end - start) * fraction) / Double(stops.count - 1)
     }
 }

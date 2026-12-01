@@ -154,7 +154,7 @@ final class PanelView: PanelPart {
         switchSlot.bounds = box.size == NSSize(width: 54, height: 24) ? box.insetBy(dx: 9, dy: 4) : box
         switchSlot.addSubview(toggle)
         toggle.setAccessibilityElement(false)
-        toggle.state = state?.notifications == .on ? .on : .off
+        toggle.state = state != nil && state?.notifications != .off ? .on : .off
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -168,28 +168,36 @@ final class PanelView: PanelPart {
         if old?.heading != value.heading { heading.set(value.heading, weight: .semibold) }
         if old?.date != value.date { date.set(value.date, color: PanelColor.secondary) }
         if old?.heading != value.heading || old?.date != value.date {
-            header.setAccessibilityValue("\(value.heading), \(value.date)")
+            let description = "\(value.heading), \(value.date)"
+            header.setAccessibilityValue(description)
+            header.toolTip = description
         }
         if old?.name != value.name { name.set(value.name, weight: .semibold) }
         if old?.clock != value.clock { time.set(value.clock, weight: .light) }
         if old?.countdown != value.countdown { countdown.set(value.countdown, color: PanelColor.secondary) }
-        if old?.countdown != value.countdown || old?.clock != value.clock || old?.name != value.name {
+        let next = value.stop.flatMap { TimetableStop.timeline.firstIndex(of: $0) }
+        if old?.countdown != value.countdown || old?.clock != value.clock || old?.name != value.name || old?.otherDates != value.otherDates {
             let prefix = value.stop == nil ? "" : "Next: "
-            summary.setAccessibilityValue("\(prefix)\(value.name), \(value.countdown), \(value.clock)")
+            let date = next.flatMap { value.otherDates[$0] }.map { ", " + $0 } ?? ""
+            let description = "\(prefix)\(value.name), \(value.countdown), \(value.clock)\(date)"
+            summary.setAccessibilityValue(description)
+            summary.toolTip = description
         }
         if old == nil || old?.stop != value.stop {
             glyph.image = panelSymbol(value.stop?.symbol ?? "clock", size: 15)
         }
-        let next = value.stop.flatMap { TimetableStop.timeline.firstIndex(of: $0) }
-        if old == nil || old?.stop != value.stop || old?.times != value.times {
+        if old == nil || old?.stop != value.stop || old?.times != value.times || old?.otherDates != value.otherDates {
             let prior = old?.stop.flatMap { TimetableStop.timeline.firstIndex(of: $0) }
             for (i, view) in stops.enumerated() {
-                guard old == nil || old?.times[i] != value.times[i] || (i == next) != (i == prior) ||
+                guard old == nil || old?.times[i] != value.times[i] || old?.otherDates[i] != value.otherDates[i] || (i == next) != (i == prior) ||
                         (i < (next ?? 0)) != (i < (prior ?? 0)) else { continue }
                 let stop = TimetableStop.timeline[i]
                 view.name.set(stop.title, weight: i == next ? .semibold : .regular, color: i == next ? PanelColor.link : PanelColor.secondary)
                 view.clock.set(value.times[i], weight: i == next ? .semibold : .regular, color: i < (next ?? 0) ? PanelColor.secondary : PanelColor.label)
-                view.setAccessibilityValue("\(stop.title), \(value.times[i])" + (i == next ? ", next" : "") + (stop == .sunrise ? ", Fajr ends" : ""))
+                let clock = String(value.times[i].prefix(while: { !"⁺⁻*".contains($0) }))
+                let description = stop.title + ", " + clock + (value.otherDates[i].map { ", " + $0 } ?? "")
+                view.toolTip = description
+                view.setAccessibilityValue(description + (i == next ? ", next" : "") + (stop == .sunrise ? ", Fajr ends" : ""))
             }
         }
         if old == nil || timeline.next != next || timeline.progress != value.progress {
@@ -199,12 +207,13 @@ final class PanelView: PanelPart {
         }
         if old?.place != value.place { show(place: value.place) }
         if old?.notifications != value.notifications {
-            let blocked = value.notifications == .denied
-            notifications.text.set(blocked ? "Notifications blocked" : "Notifications")
-            toggle?.state = value.notifications == .on ? .on : .off
-            notifications.setAccessibilityLabel(blocked ? "Notifications blocked. Open notification settings" : "Prayer notifications")
-            notifications.setAccessibilityValue(value.notifications == .on ? 1 : 0)
-            notifications.toolTip = blocked ? "Allow PrayBar in System Settings → Notifications." : "Turn prayer notifications on or off"
+            let choice = value.notifications
+            notifications.text.set(choice.title)
+            toggle?.state = choice == .off ? .off : .on
+            notifications.setAccessibilityLabel("Prayer notifications. " + choice.title)
+            notifications.setAccessibilityValue(choice == .off ? 0 : 1)
+            notifications.toolTip = choice.detail
+            notifications.setAccessibilityHelp(choice.detail)
         }
         state = value
     }
@@ -225,7 +234,7 @@ final class PanelView: PanelPart {
         refresh.isHidden = place.action != .refresh
         let verb = place.action == .refresh ? "Refresh location" : action
         location.setAccessibilityLabel([place.title + place.detail, verb].filter { !$0.isEmpty }.joined(separator: ". "))
-        location.toolTip = place.explanation
+        location.toolTip = [place.title + place.detail, place.explanation].joined(separator: "\n")
         location.setAccessibilityHelp(place.explanation)
     }
 }

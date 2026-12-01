@@ -1,5 +1,6 @@
 import AppKit
 import UserNotifications
+import SwiftUI
 import XCTest
 @testable import PrayBarCore
 @testable import PrayBarAppSupport
@@ -456,7 +457,7 @@ extension ReminderControllerTests {
         XCTAssertEqual(timer.scheduledDate, retry)
         let second = try XCTUnwrap(app.location.begin(in: zone))
         app.location.finish(id: second, failure: "Location permission denied.", permissionBlocked: true)
-        XCTAssertEqual(app.lastTitle, "Prayer · Waiting for location")
+        XCTAssertEqual(app.lastTitle, "Prayer · Location needed")
         XCTAssertNil(timer.scheduledDate)
         XCTAssertTrue(app.menu.items.contains { $0.title == "PrayBar can't use your location." })
 
@@ -807,6 +808,8 @@ extension ReminderControllerTests {
         let app = AppController(store: store, scheduler: timer, notificationController: controller)
         defer { timer.cancel() }
         app.loadTimetable()
+        var blocked = true
+        app.location.accessIsBlocked = { blocked }
         let id = try XCTUnwrap(app.location.begin(in: zone))
         app.location.finish(id: id, failure: "Location permission denied.", permissionBlocked: true)
         app.togglePanel()
@@ -818,10 +821,18 @@ extension ReminderControllerTests {
         XCTAssertEqual(panel.view.state?.place.action, .allow)
         XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminders paused") == true)
         XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Int, 1)
+        blocked = false
         app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
         XCTAssertEqual(panel.view.state?.place.action, .retry)
         XCTAssertEqual(panel.view.state?.name, "Waiting for location")
         XCTAssertNotNil(timer.scheduledDate)
+        for isBlocked in [true, false] {
+            panel.close()
+            blocked = isBlocked
+            app.togglePanel()
+            XCTAssertEqual(panel.view.state?.place.action, isBlocked ? .allow : .retry)
+            XCTAssertEqual(app.lastTitle, "Prayer · " + (panel.view.state?.name ?? ""))
+        }
     }
 }
 
@@ -840,34 +851,53 @@ extension ReminderControllerTests {
         app.perform(NSSelectorFromString("showSettings"))
         let window = try XCTUnwrap(NSApp.windows.first { $0.title == "PrayBar Settings" && $0.isVisible })
         defer { window.close(); app.panel?.close() }
-        func control(_ title: String) throws -> NSAccessibilityProtocol {
-            func find(_ element: NSAccessibilityProtocol) -> NSAccessibilityProtocol? {
-                if element.accessibilityLabel() == title || element.accessibilityTitle() == title { return element }
-                for child in element.accessibilityChildren() ?? [] {
-                    if let child = child as? NSAccessibilityProtocol, let match = find(child) { return match }
-                }
-                return nil
-            }
-            return try XCTUnwrap(find(window), title)
-        }
-        try await Task.sleep(nanoseconds: 150_000_000)
-        let start = "At the start of each prayer"
-        XCTAssertEqual(try control(start).accessibilityValue() as? Int, 0)
+        let view = try XCTUnwrap((window.contentView as? NSHostingView<SettingsView>)?.rootView)
+        let selection = view.form.notificationSelection
+        XCTAssertFalse(selection.wrappedValue.isEnabled)
         app.togglePanel()
         let panel = try XCTUnwrap(app.panel)
         panel.view.notifications.performClick(nil)
-        try await Task.sleep(nanoseconds: 120_000_000)
-        XCTAssertEqual(try control(start).accessibilityValue() as? Int, 1, "Untouched form follows the panel")
-        // The person explicitly returns to the same on value. A later external change must not replace that edit.
-        panel.close()
-        _ = try control(start).accessibilityPerformPress()
-        _ = try control(start).accessibilityPerformPress()
-        app.togglePanel()
+        XCTAssertTrue(selection.wrappedValue.atPrayer, "Untouched form follows the panel")
         panel.view.notifications.performClick(nil)
-        panel.close()
-        try await Task.sleep(nanoseconds: 120_000_000)
-        XCTAssertEqual(try control(start).accessibilityValue() as? Int, 1)
-        _ = try control("Save").accessibilityPerformPress()
-        XCTAssertEqual(store.loadPreferences()?.notifications.atPrayer, true)
+        XCTAssertFalse(selection.wrappedValue.isEnabled, "An untouched form follows changes in either direction")
+        panel.view.notifications.performClick(nil)
+        selection.atPrayer.wrappedValue = false
+        selection.atPrayer.wrappedValue = true
+        selection.atPrayer.wrappedValue = false
+        // The displayed choice is back at its initial value, but the user explicitly edited it.
+        panel.view.notifications.performClick(nil)
+        panel.view.notifications.performClick(nil)
+        XCTAssertFalse(selection.wrappedValue.isEnabled)
+        XCTAssertTrue(store.loadPreferences()?.notifications.isEnabled == true)
+        XCTAssertNil(view.save(view.form.value, false))
+        XCTAssertEqual(store.loadPreferences()?.notifications, selection.wrappedValue)
+    }
+}
+
+extension ReminderControllerTests {
+    func testBeginningQuitDismissesPanelWhileQueueReadIsOutstanding() async throws {
+        let name = "PrayBarTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PreferenceStore(defaults: defaults)
+        store.save(manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman"))
+        let center = MovingCenter()
+        center.hold = .read
+        let entered = expectation(description: "Queue read is still in flight at Quit")
+        center.onHold = { entered.fulfill() }
+        let controller = client(center)
+        let app = AppController(store: store, notificationController: controller)
+        app.loadTimetable()
+        app.togglePanel()
+        let panel = try XCTUnwrap(app.panel)
+        defer { panel.close() }
+        await fulfillment(of: [entered], timeout: 3)
+        XCTAssertTrue(panel.isOpen)
+        XCTAssertEqual(app.applicationShouldTerminate(NSApp), .terminateLater)
+        XCTAssertFalse(panel.isOpen)
+        XCTAssertTrue(panel.monitors.isEmpty)
+        XCTAssertTrue(panel.observers.isEmpty)
+        center.release()
+        await controller.work?.value
     }
 }

@@ -55,8 +55,8 @@ final class PanelController {
     private let root = PanelPart(frame: .init(origin: .zero, size: PanelView.size))
     private var surface: NSView?
     private let solid = OpaqueSurface(frame: .init(origin: .zero, size: PanelView.size))
-    private var monitors: [Any] = []
-    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private(set) var monitors: [Any] = []
+    private(set) var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private weak var button: NSStatusBarButton?
     private(set) var isOpen = false
     var didClose: (() -> Void)?
@@ -197,12 +197,18 @@ final class PanelController {
             return event
         }) { monitors.append(token) }
         let workspace = NSWorkspace.shared.notificationCenter
+        observe(NSWindow.didResignKeyNotification, object: window, center: .default) { [weak self] in self?.close() }
+        observe(NSApplication.didResignActiveNotification, center: .default) { [weak self] in self?.close() }
+        // The nonactivating panel can be key while a different application is frontmost.
+        observe(NSWorkspace.didActivateApplicationNotification, center: workspace) { [weak self] in
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.close() }
+        }
         observe(NSWorkspace.activeSpaceDidChangeNotification, center: workspace) { [weak self] in self?.close() }
         observe(NSApplication.didChangeScreenParametersNotification, center: .default) { [weak self] in self?.close() }
         observe(NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, center: workspace) { [weak self] in self?.refreshMaterial() }
     }
 
-    private func observe(_ name: Notification.Name, center: NotificationCenter, action: @escaping () -> Void) {
-        observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }))
+    private func observe(_ name: Notification.Name, object: AnyObject? = nil, center: NotificationCenter, action: @escaping () -> Void) {
+        observers.append((center, center.addObserver(forName: name, object: object, queue: .main) { _ in action() }))
     }
 }

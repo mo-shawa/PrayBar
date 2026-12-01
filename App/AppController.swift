@@ -24,6 +24,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private var refreshItem: NSMenuItem?
     private weak var notificationStatusRow: NSMenuItem?
     private var settingsWindow: NSWindow?
+    private weak var settingsForm: SettingsDraft?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var systemSleeping = false
     private var displaysSleeping = false
@@ -38,7 +39,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private(set) var lastTitle = ""
     private var currentStop: UpcomingStop?
     private var notificationController: NotificationController? {
-        didSet { observePanelAuthorization() }
+        didSet { observeReminderPresentation() }
     }
     private var notificationConfiguration: NotificationConfiguration?
     private struct NotificationConfiguration: Equatable {
@@ -107,6 +108,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard location != nil else { return }
+        if preferences?.locationMode == .automatic { location.recheckPermission() }
         update()
         // Rebuild the pending plan only if permission actually changed.
         notificationController?.refreshAuthorization { [weak self] in
@@ -194,14 +196,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             if menuIsOpen && (waitingForTravelLocation || activeInputs != priorInputs || priorRollover != snapshot?.rollover) {
                 populateMenu(now: now)
             }
-            refreshPanel(now: now)
+            refreshReminderPresentation(now: now)
             updateNotifications(force: refreshNotifications, requestPermission: requestNotificationPermission)
         }
 
         guard let preferences, preferences.validationError == nil else { setTitle("Prayer · Check settings"); return }
         guard let inputs = activeInputs, let snapshot else {
-            setTitle(waitingForTravelLocation ? location.state.waitingTitle :
-                     (location.state.activeID != nil ? "Prayer · Locating…" : "Prayer · Location needed"))
+            let title = PanelState.locationTitle(waiting: waitingForTravelLocation, blocked: location.permissionBlocked,
+                                                locating: location.state.activeID != nil)
+            setTitle("Prayer · " + title)
             if waitingForTravelLocation,
                location.state.shouldRetryTravel(in: zone, systemSleeping: systemSleeping, permissionBlocked: location.permissionBlocked) {
                 let date = retryAt ?? now.addingTimeInterval(LocationRequestState.retryDelay(afterFailures: travelFailures))
@@ -312,6 +315,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     @objc func togglePanel() {
         if let panel, panel.isOpen { panel.close(); return }
+        if preferences?.locationMode == .automatic { location.recheckPermission() }
         if panel == nil {
             let controller = PanelController(button: statusItem?.button)
             controller.view.location.invoke = { [weak self] in self?.performLocationAction() }
@@ -320,7 +324,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             controller.view.quit.invoke = { [weak self] in self?.quit() }
             controller.didClose = { [weak self] in
                 guard let self else { return }
-                self.notificationController?.onAuthorizationChange = nil
+                self.observeReminderPresentation()
                 if self.preferences?.displayMode == .clock, let snapshot = self.snapshot {
                     self.scheduleDisplay(now: Date(), snapshot: snapshot)
                 }
@@ -330,14 +334,24 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let now = Date()
         update(now: now)
         panel?.open(panelState(now: now))
-        observePanelAuthorization()
+        observeReminderPresentation()
         if preferences?.displayMode == .clock, let snapshot { scheduleDisplay(now: now, snapshot: snapshot) }
     }
 
     // The release candidate can create the notification controller on first enable.
-    private func observePanelAuthorization() {
-        guard panel?.isOpen == true else { return }
-        notificationController?.onAuthorizationChange = { [weak self] in self?.refreshPanel(now: Date()) }
+    private func observeReminderPresentation() {
+        guard panel?.isOpen == true || settingsForm != nil else {
+            notificationController?.onPresentationChange = nil
+            return
+        }
+        notificationController?.onPresentationChange = { [weak self] in self?.refreshReminderPresentation() }
+    }
+
+    private func refreshReminderPresentation(now: Date = Date()) {
+        if let form = settingsForm, let options = preferences?.notifications {
+            form.follow(options, status: reminderStatus.detail)
+        }
+        refreshPanel(now: now)
     }
 
     private func refreshPanel(now: Date) {
@@ -351,11 +365,25 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         panelDate.timeZone = zone
         let place = PanelPlace.make(preferences: prefs, location: location.state, blocked: location.permissionBlocked,
                                     zone: .current, mosque: .calculated, clock: timeFormatter.string(from:))
-        let enabled = prefs.notifications.isEnabled
-        let denied = notificationController?.authorizationStatus == .denied
-        return PanelState.make(snapshot: snapshot, next: currentStop, now: now, place: place,
-                               notifications: enabled ? (denied ? .denied : .on) : .off,
+        return PanelState.make(snapshot: snapshot, next: currentStop, now: now, zone: zone, place: place,
+                               notifications: reminderStatus,
                                waiting: waitingForTravelLocation, clock: timeFormatter.string(from:), date: panelDate.string(from:))
+    }
+
+    private var reminderStatus: PanelNotifications {
+        guard preferences?.notifications.isEnabled == true else { return .off }
+        let controller = notificationController
+        if controller?.authorizationStatus == .denied { return .denied }
+        if controller?.authorizationStatus == .notDetermined, controller?.permissionPrompt != nil { return .awaitingPermission }
+        if waitingForTravelLocation { return .paused }
+        if let status = controller?.status, status.hasPrefix("Could not schedule notifications:") { return .failed(status) }
+        if controller?.authorizationStatus == .notDetermined { return .permissionNeeded }
+        guard snapshot?.today != nil else { return .noTimetable }
+        switch controller?.status {
+        case "Notifications enabled.": return .on
+        case "No upcoming prayer notifications.": return .noUpcoming
+        default: return .checking
+        }
     }
 
     private func performLocationAction() {
@@ -374,6 +402,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         if panel?.view.state?.notifications == .denied {
             panel?.close()
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+            return
+        }
+        if panel?.view.state?.notifications == .permissionNeeded {
+            update(refreshNotifications: true, requestNotificationPermission: true)
             return
         }
         store.toggleNotifications(in: &draft.notifications)
@@ -482,13 +514,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         window.delegate = self
         populateMenu(now: Date())
         let initial = preferences ?? Preferences()
-        window.contentView = NSHostingView(rootView: SettingsView(preferences: initial, details: menu, checkForUpdates: checkForUpdates, notificationStatus: notificationController?.status, save: { [weak self] draft, login in
-            var draft = draft
-            if draft.notifications == initial.notifications, let current = self?.preferences {
-                draft.notifications = current.notifications
-            }
-            return self?.save(draft, launchAtLogin: login)
-        }, close: { [weak self] in self?.settingsWindow?.close() }))
+        let view = SettingsView(preferences: initial, details: menu, checkForUpdates: checkForUpdates,
+                                notificationStatus: reminderStatus.detail, save: { [weak self] draft, login in
+            self?.save(draft, launchAtLogin: login)
+        }, close: { [weak self] in self?.settingsWindow?.close() })
+        window.contentView = NSHostingView(rootView: view)
+        settingsForm = view.form
+        observeReminderPresentation()
         settingsWindow = window
         window.center(); window.makeKeyAndOrderFront(nil)
     }
@@ -524,8 +556,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         settingsWindow?.contentView = nil
         settingsWindow?.delegate = nil
         settingsWindow = nil
+        settingsForm = nil
+        observeReminderPresentation()
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        panel?.close()
         let waiting = notificationController?.finishBeforeQuit { sender.reply(toApplicationShouldTerminate: true) }
         return waiting == true ? .terminateLater : .terminateNow
     }

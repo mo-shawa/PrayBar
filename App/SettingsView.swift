@@ -3,25 +3,47 @@ import ServiceManagement
 import PrayBarCore
 import Adhan
 
+/// Lives only as long as the open Settings form.
+final class SettingsDraft: ObservableObject {
+    @Published var value: Preferences
+    @Published var notificationStatus: String?
+    private var editedNotifications = false
+    init(_ value: Preferences, status: String?) {
+        self.value = value
+        self.notificationStatus = status
+    }
+
+    var notificationSelection: Binding<NotificationPreferences> {
+        Binding(get: { self.value.notifications }, set: {
+            self.editedNotifications = true
+            self.value.notifications = $0
+        })
+    }
+    func follow(_ options: NotificationPreferences, status: String) {
+        if !editedNotifications, value.notifications != options { value.notifications = options }
+        if notificationStatus != status { notificationStatus = status }
+    }
+
+}
+
 struct SettingsView: View {
-    @State private var draft: Preferences
+    @ObservedObject var form: SettingsDraft
+    private var draft: Preferences { form.value }
     @State private var latitude: String
     @State private var longitude: String
     @State private var launchAtLogin: Bool
     @State private var error: String?
-    private let save: (Preferences, Bool) -> String?
+    let save: (Preferences, Bool) -> String?
     private let close: () -> Void
     private let details: NSMenu
     private let checkForUpdates: () -> Void
-    private let notificationStatus: String?
 
     init(preferences: Preferences, details: NSMenu, checkForUpdates: @escaping () -> Void, notificationStatus: String?, save: @escaping (Preferences, Bool) -> String?, close: @escaping () -> Void) {
-        _draft = State(initialValue: preferences)
+        form = SettingsDraft(preferences, status: notificationStatus)
         _latitude = State(initialValue: preferences.manualPoint.map { String($0.latitude) } ?? "")
         _longitude = State(initialValue: preferences.manualPoint.map { String($0.longitude) } ?? "")
         _launchAtLogin = State(initialValue: [.enabled, .requiresApproval].contains(SMAppService.mainApp.status))
         self.save = save; self.close = close
-        self.notificationStatus = notificationStatus
         self.details = details
         self.checkForUpdates = checkForUpdates
     }
@@ -30,15 +52,15 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Form {
                 Section("Location") {
-                    Picker("Location source", selection: $draft.locationMode) {
+                    Picker("Location source", selection: $form.value.locationMode) {
                         Text("Automatic (Core Location)").tag(LocationMode.automatic)
                         Text("Manual coordinates").tag(LocationMode.manual)
                     }
                     if draft.locationMode == .manual {
                         TextField("Latitude", text: $latitude)
                         TextField("Longitude", text: $longitude)
-                        TextField("Time zone", text: $draft.manualTimeZone)
-                        TextField("Location label (optional)", text: $draft.locationLabel)
+                        TextField("Time zone", text: $form.value.manualTimeZone)
+                        TextField("Location label (optional)", text: $form.value.locationLabel)
                         Text("Decimal degrees, using a dot. Time zone example: Asia/Amman or America/Toronto.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
@@ -47,7 +69,7 @@ struct SettingsView: View {
                     }
                 }
                 Section("Prayer calculation") {
-                    Picker("Calculation method", selection: $draft.method) {
+                    Picker("Calculation method", selection: $form.value.method) {
                         ForEach(CalculationMethod.selectable, id: \.self) { Text($0.label).tag($0) }
                     }
                     Text(draft.method.defaultsDescription).font(.caption).foregroundStyle(.secondary)
@@ -55,7 +77,7 @@ struct SettingsView: View {
                         Text("Isha is 120 min in Ramadan, using the Umm al-Qura calendar.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Picker("Asr convention", selection: $draft.asr) {
+                    Picker("Asr convention", selection: $form.value.asr) {
                         Text("Standard — earlier Asr (Shafi, Maliki, Hanbali)").tag(AsrConvention.standard)
                         Text("Hanafi — later Asr").tag(AsrConvention.hanafi)
                     }
@@ -63,20 +85,20 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Notifications") {
-                    Toggle("At the start of each prayer", isOn: $draft.notifications.atPrayer)
-                    Toggle("Reminder before each prayer", isOn: $draft.notifications.beforePrayer)
+                    Toggle("At the start of each prayer", isOn: form.notificationSelection.atPrayer)
+                    Toggle("Reminder before each prayer", isOn: form.notificationSelection.beforePrayer)
                     if draft.notifications.beforePrayer {
-                        Stepper("\(draft.notifications.reminderMinutes) \(draft.notifications.reminderMinutes == 1 ? "minute" : "minutes") before", value: $draft.notifications.reminderMinutes, in: 1...120)
+                        Stepper("\(draft.notifications.reminderMinutes) \(draft.notifications.reminderMinutes == 1 ? "minute" : "minutes") before", value: form.notificationSelection.reminderMinutes, in: 1...120)
                     }
                     Text("Save to allow notifications. Choose banners or persistent alerts, and sound, in System Settings → Notifications → PrayBar.")
                         .font(.caption).foregroundStyle(.secondary)
-                    if let notificationStatus { Text(notificationStatus).font(.caption).foregroundStyle(.secondary) }
+                    if let notificationStatus = form.notificationStatus { Text(notificationStatus).font(.caption).foregroundStyle(.secondary) }
                     Button("Open System Settings…") {
                         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/System Settings.app"))
                     }
                 }
                 Section("Menu bar") {
-                    Picker("Display", selection: $draft.displayMode) {
+                    Picker("Display", selection: $form.value.displayMode) {
                         Text("Next prayer and clock time").tag(DisplayMode.clock)
                         Text("Next prayer and countdown").tag(DisplayMode.countdown)
                     }

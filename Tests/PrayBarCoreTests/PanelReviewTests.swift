@@ -16,7 +16,7 @@ final class PanelReviewTests: XCTestCase {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "EEE d MMM"
             let next = try XCTUnwrap(snapshot.upcomingStop(at: now))
-            let state = PanelState.make(snapshot: snapshot, next: next, now: now, place: PanelFixture.normal.state().place,
+            let state = PanelState.make(snapshot: snapshot, next: next, now: now, zone: zone, place: PanelFixture.normal.state().place,
                                         notifications: .off, clock: { _ in "" }, date: formatter.string(from:))
             XCTAssertEqual(state.name, "Dhuhr")
             XCTAssertEqual(state.date, "Mon 30 Nov", name)
@@ -41,11 +41,20 @@ final class PanelReviewTests: XCTestCase {
         _ = NSApplication.shared
         let panel = PanelController(button: nil)
         defer { panel.close() }
-        for (event, source) in [(NSApplication.didResignActiveNotification, NSApp as NSObject),
-                                 (NSWindow.didResignKeyNotification, panel.window)] {
+        let cases: [(NotificationCenter, Notification.Name, NSObject)] = [
+            (.default, NSApplication.didResignActiveNotification, NSApp),
+            (.default, NSWindow.didResignKeyNotification, panel.window),
+            (.default, NSApplication.didChangeScreenParametersNotification, NSApp),
+            (NSWorkspace.shared.notificationCenter, NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.shared)
+        ]
+        for (center, event, source) in cases {
             panel.open(PanelFixture.normal.state())
-            NotificationCenter.default.post(name: event, object: source)
+            XCTAssertFalse(panel.monitors.isEmpty)
+            XCTAssertFalse(panel.observers.isEmpty)
+            center.post(name: event, object: source)
             XCTAssertFalse(panel.isOpen)
+            XCTAssertTrue(panel.monitors.isEmpty)
+            XCTAssertTrue(panel.observers.isEmpty)
             try await Task.sleep(nanoseconds: 260_000_000)
             XCTAssertNil(panel.window.contentView)
             panel.close()
@@ -64,7 +73,7 @@ final class PanelReviewTests: XCTestCase {
         }()
         let place = PanelPlace.make(preferences: prefs, location: .init(cache: nil), blocked: false,
                                     zone: .current, mosque: .calculated, clock: { _ in "" })
-        let state = PanelState.make(snapshot: nil, next: nil, now: Date(), place: place, notifications: .off,
+        let state = PanelState.make(snapshot: nil, next: nil, now: Date(), zone: .current, place: place, notifications: .off,
                                     clock: { _ in "" }, date: { _ in "" })
         view.show(state)
         XCTAssertTrue(view.location.toolTip?.contains(name) == true)

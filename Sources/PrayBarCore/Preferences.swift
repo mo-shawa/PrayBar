@@ -102,20 +102,27 @@ public final class PreferenceStore {
     }
     public var shouldOfferSettings: Bool { defaults.bool(forKey: "offerSettingsAfterFix.v1") }
     public func didOfferSettings() { defaults.set(false, forKey: "offerSettingsAfterFix.v1") }
+    private let lastEnabledKey = "lastEnabledNotifications.v1"
+
     /// A master toggle restores the user's start/advance selection, including after relaunch.
     public func toggleNotifications(in options: inout NotificationPreferences) {
-        let key = "lastEnabledNotifications.v1"
         if options.isEnabled {
-            save(options, key: key)
+            save(options, key: lastEnabledKey)
             options.atPrayer = false
             options.beforePrayer = false
         } else {
-            let saved = load(NotificationPreferences.self, key: key)
-            options.atPrayer = saved?.atPrayer ?? true
-            options.beforePrayer = saved?.beforePrayer ?? false
+            let saved = load(NotificationPreferences.self, key: lastEnabledKey) ?? NotificationPreferences()
+            options.atPrayer = saved.atPrayer || !saved.isEnabled
+            options.beforePrayer = saved.beforePrayer
         }
     }
-    public func save(_ preferences: Preferences) { save(preferences, key: "preferences.v1") }
+    public func save(_ preferences: Preferences) {
+        // A Settings save may disable alerts that were last enabled on an older release.
+        if !preferences.notifications.isEnabled, let previous = loadPreferences()?.notifications, previous.isEnabled {
+            save(previous, key: lastEnabledKey)
+        }
+        save(preferences, key: "preferences.v1")
+    }
     public func save(_ fix: LocationFix) { save(fix, key: "location.v1") }
     private func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }

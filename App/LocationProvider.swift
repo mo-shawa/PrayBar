@@ -11,6 +11,19 @@ final class LocationProvider: NSObject, CLLocationManagerDelegate {
     private(set) var requestZone: String?
     private(set) var permissionBlocked = false
 
+    // A completed request releases its manager. Query authorization on return
+    // without requesting a reading, starting a timer, or showing a prompt.
+    var accessIsBlocked: () -> Bool = {
+        guard CLLocationManager.locationServicesEnabled() else { return true }
+        switch CLLocationManager().authorizationStatus {
+        case .denied, .restricted: return true
+        case .notDetermined, .authorized, .authorizedAlways, .authorizedWhenInUse: return false
+        @unknown default: return true
+        }
+    }
+
+    func recheckPermission() { permissionBlocked = accessIsBlocked() }
+
     init(cache: LocationFix?) { state = LocationRequestState(cache: cache); super.init() }
 
     func begin(in zone: TimeZone) -> UInt64? {
