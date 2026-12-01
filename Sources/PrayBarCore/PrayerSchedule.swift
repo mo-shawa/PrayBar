@@ -26,11 +26,13 @@ public struct ScheduleInputs: Equatable {
 public struct DaySchedule: Equatable {
     public let day: Date
     public let prayers: [PrayerEntry]
-    public init?(day: Date, prayers: [PrayerEntry]) {
+    public let sunrise: Date?
+    public init?(day: Date, prayers: [PrayerEntry], sunrise: Date? = nil) {
         guard prayers.map(\.name) == PrayerName.allCases,
               prayers.allSatisfy({ $0.time.timeIntervalSince1970.isFinite }),
               zip(prayers, prayers.dropFirst()).allSatisfy({ $0.time < $1.time }) else { return nil }
         self.day = day; self.prayers = prayers
+        self.sunrise = sunrise.flatMap { prayers[0].time < $0 && $0 < prayers[1].time ? $0 : nil }
     }
 }
 
@@ -54,7 +56,7 @@ public enum PrayerCalculator {
             PrayerEntry(name: .fajr, time: times.fajr), PrayerEntry(name: .dhuhr, time: times.dhuhr),
             PrayerEntry(name: .asr, time: times.asr), PrayerEntry(name: .maghrib, time: times.maghrib),
             PrayerEntry(name: .isha, time: times.isha)
-        ])
+        ], sunrise: times.sunrise)
     }
 }
 
@@ -113,9 +115,12 @@ public enum Indicator {
         return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
     public static func nextUpdate(now: Date, snapshot: ScheduleSnapshot, mode: DisplayMode) -> Date {
-        let next = snapshot.nextPrayer(at: now)
-        let boundary = min(next?.time ?? snapshot.rollover, snapshot.rollover)
-        guard mode == .countdown, next != nil else { return boundary }
+        nextUpdate(now: now, nextStop: snapshot.upcomingStop(at: now)?.time, rollover: snapshot.rollover, mode: mode)
+    }
+
+    public static func nextUpdate(now: Date, nextStop: Date?, rollover: Date, mode: DisplayMode) -> Date {
+        let boundary = min(nextStop ?? rollover, rollover)
+        guard mode == .countdown, nextStop != nil else { return boundary }
         let minute = Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 1) * 60)
         return min(boundary, minute)
     }
