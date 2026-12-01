@@ -1,0 +1,189 @@
+import AppKit
+import QuartzCore
+
+final class TimetablePanel: NSPanel {
+    var dismiss: (() -> Void)?
+    var command: ((String) -> Bool)?
+    var rows: [PanelRow] = []
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func cancelOperation(_ sender: Any?) { dismiss?() }
+    override func accessibilityPerformCancel() -> Bool { dismiss?(); return true }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           let key = event.charactersIgnoringModifiers, command?(key) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let enabled = rows.filter(\.isEnabled)
+        guard !enabled.isEmpty else { super.keyDown(with: event); return }
+        let index = enabled.firstIndex { $0 === firstResponder }
+        switch event.keyCode {
+        case 53: dismiss?()
+        case 36, 76, 49:
+            if let index { enabled[index].performClick(nil) }
+        case 48, 125, 126:
+            let backward = event.keyCode == 126 || (event.keyCode == 48 && event.modifierFlags.contains(.shift))
+            let i = (index ?? (backward ? 0 : -1)) + (backward ? -1 : 1)
+            makeFirstResponder(enabled[(i + enabled.count) % enabled.count])
+        default: super.keyDown(with: event)
+        }
+    }
+
+    // AppKit normally filters Tab according to the system's full-keyboard-access
+    // preference. A menu always offers all its commands.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, [48, 125, 126, 53, 36, 76, 49].contains(event.keyCode),
+           event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            keyDown(with: event)
+        } else { super.sendEvent(event) }
+    }
+}
+
+private final class OpaqueSurface: PanelPart {
+    override func draw(_ dirtyRect: NSRect) {
+        PanelColor.adaptive(.init(white: 0.92, alpha: 1), .init(white: 0.16, alpha: 1)).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 16, yRadius: 16).fill()
+    }
+}
+
+@MainActor
+final class PanelController {
+    let view = PanelView()
+    let window: TimetablePanel
+    private let root = NSView(frame: .init(origin: .zero, size: PanelView.size))
+    private let surface: NSView
+    private let solid = OpaqueSurface(frame: .init(origin: .zero, size: PanelView.size))
+    private var monitors: [Any] = []
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private weak var button: NSStatusBarButton?
+    private(set) var isOpen = false
+    var didClose: (() -> Void)?
+
+    init(button: NSStatusBarButton?) {
+        self.button = button
+        let rect = NSRect(origin: .zero, size: PanelView.size)
+        window = TimetablePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView(frame: rect)
+            glass.style = .regular
+            glass.cornerRadius = 16
+            surface = glass
+        } else {
+            let material = NSVisualEffectView(frame: rect)
+            material.material = .popover
+            material.blendingMode = .behindWindow
+            material.state = .active
+            material.wantsLayer = true
+            material.layer?.cornerRadius = 16
+            material.layer?.masksToBounds = true
+            surface = material
+        }
+        root.addSubview(surface)
+        root.addSubview(solid)
+        root.addSubview(view)
+        window.isFloatingPanel = true
+        window.level = .statusBar
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.isMovable = false
+        window.hidesOnDeactivate = false
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.setAccessibilityLabel("PrayBar")
+        window.rows = view.controls
+        window.dismiss = { [weak self] in self?.close() }
+        window.command = { [weak self] key in
+            switch key {
+            case ",": self?.view.settings.invoke?()
+            case "q": self?.view.quit.invoke?()
+            default: return false
+            }
+            return true
+        }
+    }
+
+    static func frame(center: CGFloat, visible: NSRect) -> NSRect {
+        .init(x: min(max(center - PanelView.size.width / 2, visible.minX + 8), visible.maxX - PanelView.size.width - 8),
+              y: visible.maxY - 1 - PanelView.size.height, width: PanelView.size.width, height: PanelView.size.height)
+    }
+
+    func open(_ state: PanelState) {
+        guard !isOpen else { return }
+        let mouse = NSEvent.mouseLocation
+        let icon = button.flatMap { button in button.window?.convertToScreen(button.convert(button.bounds, to: nil)) }
+        let mouseScreen = NSScreen.screens.first { $0.frame.contains(mouse) && mouse.y >= $0.visibleFrame.maxY - 2 }
+        guard let screen = mouseScreen ?? button?.window?.screen ?? NSScreen.main else { return }
+        let center: CGFloat
+        if let icon, screen.frame.intersects(icon), mouseScreen == nil || icon.insetBy(dx: -2, dy: -2).contains(mouse) {
+            center = icon.midX
+        } else { center = mouseScreen != nil ? mouse.x : screen.visibleFrame.midX }
+        isOpen = true
+        window.contentView = root
+        refreshMaterial()
+        view.show(state)
+        window.setFrame(Self.frame(center: center, visible: screen.visibleFrame), display: false)
+        window.alphaValue = 0
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(window)
+        button?.highlight(true)
+        fade(to: 1, duration: 0.16)
+        installMonitors()
+    }
+
+    func close() {
+        guard isOpen else { return }
+        isOpen = false
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
+        for (center, observer) in observers { center.removeObserver(observer) }
+        observers.removeAll()
+        button?.highlight(false)
+        didClose?()
+        fade(to: 0, duration: 0.2) { [weak self] in
+            guard let self, !self.isOpen else { return }
+            self.window.orderOut(nil)
+            // Retain the controls and their state; release the window's backing tree.
+            self.window.contentView = nil
+        }
+    }
+
+    private func fade(to alpha: CGFloat, duration: TimeInterval, completion: (() -> Void)? = nil) {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            window.alphaValue = alpha
+            completion?()
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = CAMediaTimingFunction(name: alpha == 1 ? .easeOut : .easeInEaseOut)
+            window.animator().alphaValue = alpha
+        } completionHandler: { MainActor.assumeIsolated { completion?() } }
+    }
+
+    private func refreshMaterial() {
+        let opaque = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        solid.isHidden = !opaque
+        surface.isHidden = opaque
+    }
+
+    private func installMonitors() {
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let token = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] _ in self?.close() }) { monitors.append(token) }
+        if let token = NSEvent.addLocalMonitorForEvents(matching: clicks, handler: { [weak self] event in
+            if let self, event.window !== self.window, event.window !== self.button?.window { self.close() }
+            return event
+        }) { monitors.append(token) }
+        let workspace = NSWorkspace.shared.notificationCenter
+        observe(NSWorkspace.activeSpaceDidChangeNotification, center: workspace) { [weak self] in self?.close() }
+        observe(NSApplication.didChangeScreenParametersNotification, center: .default) { [weak self] in self?.close() }
+        observe(NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, center: workspace) { [weak self] in self?.refreshMaterial() }
+    }
+
+    private func observe(_ name: Notification.Name, center: NotificationCenter, action: @escaping () -> Void) {
+        observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { _ in action() }))
+    }
+}

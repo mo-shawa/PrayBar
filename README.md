@@ -1,6 +1,6 @@
 # PrayBar
 
-Prayer times in your Mac's menu bar. PrayBar shows the next prayer and the time left, or its clock time, and lists today's five prayers when you click it. Times are calculated on your Mac with [Adhan Swift](https://github.com/batoulapps/adhan-swift).
+Prayer times in your Mac's menu bar. PrayBar shows the next prayer and the time left, or its clock time, and shows the day's five prayers and Sunrise when you click it. Times are calculated on your Mac with [Adhan Swift](https://github.com/batoulapps/adhan-swift).
 
 Requires macOS 13 or later on an Apple Silicon Mac.
 
@@ -15,7 +15,7 @@ To update, quit PrayBar and replace the app in Applications. Your settings are k
 ## Using it
 
 - The menu bar shows the next prayer and the minutes left, like `Asr · 42m`. The countdown rounds up until the prayer starts. Settings can switch it to the prayer's time instead.
-- Click it for today's five prayers, your location and time zone, and Settings. When tomorrow's Fajr is next, it appears below today's list. Sunrise isn't listed.
+- Click it for the six-stop timetable. Between Fajr and Sunrise the panel and menu bar count down to the end of Fajr. After Isha the panel shows tomorrow’s timetable. Sunrise has no notification. Settings contains the full location and calculation details and **Check for Updates…**.
 - The defaults are **Muslim World League** and **Standard Asr** (Shafi, Maliki, Hanbali). Pick the method and Asr you follow in Settings; Hanafi Asr is there too.
 - With automatic location, PrayBar follows your Mac's time zone. With a manual location, choose a time zone such as `Asia/Amman` or `America/Toronto`.
 - Notifications at prayer time and reminders before it (10 minutes by default) are both optional and start off. Choose banners or alerts, and the sound, in **System Settings → Notifications → PrayBar**. Focus and sleep can affect delivery.
@@ -37,7 +37,7 @@ On the first launch after upgrading from v1.0.1, PrayBar keeps using the saved c
 
 PrayBar v1.0 averaged about 0.01% CPU while idle and used about 11.5 MiB of memory until Settings was opened. See the measurements and raw data at [praybar.com/performance](https://praybar.com/performance/).
 
-To measure it yourself, leave PrayBar running with its menu closed, then:
+To measure it yourself, leave PrayBar running with its panel closed, then:
 
 ```sh
 mkdir -p build
@@ -65,7 +65,7 @@ Local builds are ad-hoc signed, so you don't need a paid developer account. macO
 
 Adhan is pinned to 1.5.0 in both `Package.resolved` files. Tests cover prayer transitions, midnight and tomorrow's Fajr, DST, travel and time-zone changes, settings migration, unavailable calculations, location failures and cancellation, notification scheduling, and timers.
 
-AppKit runs the menu bar item and menu. The SwiftUI Settings window exists only while it's open. One timer drives the display or the retry after a zone change. In countdown mode, the display timer fires about once a minute. In clock mode, it fires at the next prayer or midnight. macOS schedules and delivers alerts, including those already queued when you quit. The app is sandboxed with the location entitlement and uses the system notification sound.
+AppKit runs the menu bar item and timetable panel. The SwiftUI Settings window exists only while it's open. One timer drives the display or the retry after a zone change. In countdown mode, the display timer fires about once a minute. With the panel closed in clock mode, it fires at the next stop or midnight. macOS schedules and delivers alerts, including those already queued when you quit. The app is sandboxed with the location entitlement and uses the system notification sound.
 
 ## Releasing
 

@@ -41,6 +41,7 @@ public struct LocationRequestState {
     }
     public private(set) var activeID: UInt64?
     public private(set) var cache: LocationFix?
+    public private(set) var lastLookupFailed = false
     public private(set) var status = "Location has not been requested."
     private var generation: UInt64 = 0
     public init(cache: LocationFix? = nil) { self.cache = cache?.isValid == true ? cache : nil }
@@ -67,6 +68,7 @@ public struct LocationRequestState {
     @discardableResult public mutating func finish(id: UInt64, fix: LocationFix?, failure: String? = nil) -> Bool {
         guard activeID == id else { return false }
         activeID = nil
+        lastLookupFailed = fix?.isValid != true
         if let fix, fix.isValid {
             cache = fix
             status = "Location updated."

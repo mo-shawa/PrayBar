@@ -102,6 +102,19 @@ public final class PreferenceStore {
     }
     public var shouldOfferSettings: Bool { defaults.bool(forKey: "offerSettingsAfterFix.v1") }
     public func didOfferSettings() { defaults.set(false, forKey: "offerSettingsAfterFix.v1") }
+    /// A master toggle restores the user's start/advance selection, including after relaunch.
+    public func toggleNotifications(in options: inout NotificationPreferences) {
+        let key = "lastEnabledNotifications.v1"
+        if options.isEnabled {
+            save(options, key: key)
+            options.atPrayer = false
+            options.beforePrayer = false
+        } else {
+            let saved = load(NotificationPreferences.self, key: key)
+            options.atPrayer = saved?.atPrayer ?? true
+            options.beforePrayer = saved?.beforePrayer ?? false
+        }
+    }
     public func save(_ preferences: Preferences) { save(preferences, key: "preferences.v1") }
     public func save(_ fix: LocationFix) { save(fix, key: "location.v1") }
     private func load<T: Decodable>(_ type: T.Type, key: String) -> T? {

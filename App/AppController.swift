@@ -11,7 +11,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private let cache = ScheduleCache()
     private let scheduler: UpdateScheduler
     private var statusItem: NSStatusItem!
-    let menu = NSMenu()
+    private var panel: PanelController?
+    // The full timetable and location diagnostics are available from Settings.
+    lazy var menu: NSMenu = {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.delegate = self
+        return menu
+    }()
     private var menuIsOpen = false
     private var informationRows = 0
     private var refreshItem: NSMenuItem?
@@ -29,7 +36,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private(set) var snapshot: ScheduleSnapshot?
     private var activeInputs: ScheduleInputs?
     private(set) var lastTitle = ""
-    private var currentPrayer: PrayerEntry?
+    private var currentStop: UpcomingStop?
     private var notificationController: NotificationController?
     private var notificationConfiguration: NotificationConfiguration?
     private struct NotificationConfiguration: Equatable {
@@ -42,6 +49,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+    private lazy var panelDate: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.dateFormat = "EEE d MMM"
         return formatter
     }()
     private let stampFormatter: DateFormatter = {
@@ -77,12 +91,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        menu.autoenablesItems = false
-        menu.delegate = self
-        statusItem.menu = menu
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePanel)
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         loadTimetable()
         installObservers()
-        populateMenu(now: Date())
         if let preferences, preferences.validationError == nil {
             refreshAutomaticLocation()
         } else {
@@ -171,7 +184,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let priorRollover = snapshot?.rollover
         let retryAt = activeInputs == nil ? scheduler.scheduledDate : nil
         scheduler.cancel()
-        currentPrayer = nil
+        currentStop = nil
         let zone = TimeZone.current
         activeInputs = preferences?.inputs(cache: location.state.cache, systemTimeZone: zone)
         snapshot = activeInputs.map { cache.snapshot(at: now, inputs: $0) }
@@ -179,6 +192,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             if menuIsOpen && (waitingForTravelLocation || activeInputs != priorInputs || priorRollover != snapshot?.rollover) {
                 populateMenu(now: now)
             }
+            refreshPanel(now: now)
             updateNotifications(force: refreshNotifications, requestPermission: requestNotificationPermission)
         }
 
@@ -197,10 +211,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             timeFormatter.timeZone = inputs.timeZone
             stampFormatter.timeZone = inputs.timeZone
         }
-        if let next = snapshot.nextPrayer(at: now) {
-            currentPrayer = next
+        if let next = snapshot.upcomingStop(at: now) {
+            currentStop = next
             let detail = preferences.displayMode == .clock ? timeFormatter.string(from: next.time) : Indicator.countdown(to: next.time, now: now)
-            setTitle("\(next.name.rawValue) · \(detail)")
+            setTitle("\(next.stop.title) · \(detail)")
             offerSettingsAfterFirstFix()
         } else { setTitle("Prayer · Unavailable") }
         scheduleDisplay(now: now, snapshot: snapshot)
@@ -208,8 +222,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     private func scheduleDisplay(now: Date, snapshot: ScheduleSnapshot) {
         guard !paused, let preferences else { return }
-        let date = Indicator.nextUpdate(now: now, snapshot: snapshot, mode: preferences.displayMode)
-        let boundary = currentPrayer?.time
+        let mode: DisplayMode = panel?.isOpen == true ? .countdown : preferences.displayMode
+        let date = Indicator.nextUpdate(now: now, nextStop: currentStop?.time, rollover: snapshot.rollover, mode: mode)
+        let boundary = currentStop?.time
         let tolerance: TimeInterval = date == boundary || date == snapshot.rollover ? 0.5 : 3
         scheduler.schedule(at: date, tolerance: tolerance) { [weak self] in self?.displayTick() }
     }
@@ -217,11 +232,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private func displayTick(now: Date = Date()) {
         // The ordinary minute tick needs only a Date subtraction, changed title,
         // and one timer. Inputs, formatters, location and notification IPC stay idle.
-        guard let snapshot, let day = snapshot.today?.day, let next = currentPrayer,
+        guard let snapshot, let day = snapshot.today?.day, let next = currentStop,
               now >= day, now < snapshot.rollover, now < next.time,
               let preferences else { update(now: now); return }
         if preferences.displayMode == .countdown {
-            setTitle("\(next.name.rawValue) · \(Indicator.countdown(to: next.time, now: now))")
+            setTitle("\(next.stop.title) · \(Indicator.countdown(to: next.time, now: now))")
+        }
+        if let panel, panel.isOpen, var value = panel.view.state {
+            value.countdown = PanelState.countdown(to: next, now: now)
+            value.progress = PanelState.progress(to: next, now: now)
+            panel.view.show(value)
         }
         scheduleDisplay(now: now, snapshot: snapshot)
     }
@@ -235,7 +255,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         guard force || requestPermission || notificationConfiguration != configuration else { return }
         notificationConfiguration = configuration
         if notificationController == nil { notificationController = NotificationController() }
-        notificationController?.onStatusChange = { [weak self] status in self?.notificationStatusRow?.title = status }
+        notificationController?.onStatusChange = { [weak self] status in
+            self?.notificationStatusRow?.title = status
+            self?.refreshPanel(now: Date())
+        }
         notificationController?.update(snapshot: snapshot, inputs: activeInputs, preferences: options)
         if requestPermission {
             notificationController?.requestPermission { [weak self] in self?.update(refreshNotifications: true) }
@@ -283,7 +306,70 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         guard title != lastTitle else { return }
         lastTitle = title
         statusItem?.button?.title = title
-        statusItem?.button?.setAccessibilityLabel("Next prayer: \(title)")
+        statusItem?.button?.setAccessibilityLabel("PrayBar, \(title)")
+    }
+
+    @objc private func togglePanel() {
+        if let panel, panel.isOpen { panel.close(); return }
+        if panel == nil {
+            let controller = PanelController(button: statusItem.button)
+            controller.view.location.invoke = { [weak self] in self?.performLocationAction() }
+            controller.view.notifications.invoke = { [weak self] in self?.toggleNotifications() }
+            controller.view.settings.invoke = { [weak self] in self?.showSettings() }
+            controller.view.quit.invoke = { [weak self] in self?.quit() }
+            controller.didClose = { [weak self] in
+                if let self, self.preferences?.displayMode == .clock, let snapshot = self.snapshot {
+                    self.scheduleDisplay(now: Date(), snapshot: snapshot)
+                }
+            }
+            panel = controller
+        }
+        let now = Date()
+        update(now: now)
+        panel?.open(panelState(now: now))
+        if preferences?.displayMode == .clock, let snapshot { scheduleDisplay(now: now, snapshot: snapshot) }
+    }
+
+    private func refreshPanel(now: Date) {
+        guard let panel, panel.isOpen else { return }
+        panel.view.show(panelState(now: now))
+    }
+
+    private func panelState(now: Date) -> PanelState {
+        let prefs = preferences ?? Preferences()
+        let zone = activeInputs?.timeZone ?? .current
+        panelDate.timeZone = zone
+        let place = PanelPlace.make(preferences: prefs, location: location.state, blocked: location.permissionBlocked,
+                                    zone: .current, mosque: .calculated, clock: timeFormatter.string(from:))
+        let enabled = prefs.notifications.isEnabled
+        let denied = notificationController?.authorizationStatus == .denied
+        return PanelState.make(snapshot: snapshot, next: currentStop, now: now, place: place,
+                               notifications: enabled ? (denied ? .denied : .on) : .off,
+                               waiting: waitingForTravelLocation, clock: timeFormatter.string(from:), date: panelDate.string(from:))
+    }
+
+    private func performLocationAction() {
+        switch panel?.view.state?.place.action {
+        case .retry, .refresh: refreshLocation()
+        case .edit: showSettings()
+        case .allow:
+            panel?.close()
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
+        case .useHere, .waiting, nil: break
+        }
+    }
+
+    private func toggleNotifications() {
+        guard var draft = preferences else { return }
+        if panel?.view.state?.notifications == .denied {
+            panel?.close()
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+            return
+        }
+        store.toggleNotifications(in: &draft.notifications)
+        preferences = draft
+        store.save(draft)
+        update(refreshNotifications: true, requestNotificationPermission: draft.notifications.isEnabled)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -351,9 +437,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         addInformation(.separator())
         if refreshItem == nil {
             refreshItem = action("Refresh Location", selector: #selector(refreshLocation))
-            action("Settings…", selector: #selector(showSettings), key: ",")
-            action("Check for Updates…", selector: #selector(checkForUpdates))
-            action("Quit", selector: #selector(quit), key: "q")
         }
         refreshItem?.isEnabled = preferences?.locationMode == .automatic && location.state.activeID == nil
     }
@@ -379,6 +462,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     @objc private func quit() { NSApplication.shared.terminate(nil) }
 
     @objc private func showSettings() {
+        panel?.close()
         if store.shouldOfferSettings { store.didOfferSettings() }
         NSApplication.shared.activate(ignoringOtherApps: true)
         if let settingsWindow { settingsWindow.makeKeyAndOrderFront(nil); return }
@@ -386,8 +470,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         window.title = "PrayBar Settings"
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.contentView = NSHostingView(rootView: SettingsView(preferences: preferences ?? Preferences(), notificationStatus: notificationController?.status, save: { [weak self] draft, login in
-            self?.save(draft, launchAtLogin: login)
+        populateMenu(now: Date())
+        let initial = preferences ?? Preferences()
+        window.contentView = NSHostingView(rootView: SettingsView(preferences: initial, details: menu, checkForUpdates: checkForUpdates, notificationStatus: notificationController?.status, save: { [weak self] draft, login in
+            var draft = draft
+            if draft.notifications == initial.notifications, let current = self?.preferences {
+                draft.notifications = current.notifications
+            }
+            return self?.save(draft, launchAtLogin: login)
         }, close: { [weak self] in self?.settingsWindow?.close() }))
         settingsWindow = window
         window.center(); window.makeKeyAndOrderFront(nil)

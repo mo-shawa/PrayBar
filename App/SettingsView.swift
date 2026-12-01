@@ -11,15 +11,19 @@ struct SettingsView: View {
     @State private var error: String?
     private let save: (Preferences, Bool) -> String?
     private let close: () -> Void
+    private let details: NSMenu
+    private let checkForUpdates: () -> Void
     private let notificationStatus: String?
 
-    init(preferences: Preferences, notificationStatus: String?, save: @escaping (Preferences, Bool) -> String?, close: @escaping () -> Void) {
+    init(preferences: Preferences, details: NSMenu, checkForUpdates: @escaping () -> Void, notificationStatus: String?, save: @escaping (Preferences, Bool) -> String?, close: @escaping () -> Void) {
         _draft = State(initialValue: preferences)
         _latitude = State(initialValue: preferences.manualPoint.map { String($0.latitude) } ?? "")
         _longitude = State(initialValue: preferences.manualPoint.map { String($0.longitude) } ?? "")
         _launchAtLogin = State(initialValue: [.enabled, .requiresApproval].contains(SMAppService.mainApp.status))
         self.save = save; self.close = close
         self.notificationStatus = notificationStatus
+        self.details = details
+        self.checkForUpdates = checkForUpdates
     }
 
     var body: some View {
@@ -86,6 +90,8 @@ struct SettingsView: View {
             .formStyle(.grouped)
             if let error { Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true) }
             HStack {
+                TimetableDetails(menu: details).fixedSize()
+                Button("Check for Updates…", action: checkForUpdates)
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
                 Button("Save") { apply() }.keyboardShortcut(.defaultAction)
@@ -108,5 +114,22 @@ struct SettingsView: View {
         }
         if let validation = preferences.validationError { error = validation; return }
         error = save(preferences, launchAtLogin)
+    }
+}
+
+/// Anchors the live details menu to the same control for mouse and keyboard users.
+private struct TimetableDetails: NSViewRepresentable {
+    let menu: NSMenu
+    func makeNSView(context: Context) -> NSButton {
+        let button = DetailsButton(title: "Timetable details…", target: nil, action: nil)
+        button.target = button
+        button.action = #selector(DetailsButton.showDetails)
+        button.bezelStyle = .rounded
+        button.menu = menu
+        return button
+    }
+    func updateNSView(_ view: NSButton, context: Context) {}
+    final class DetailsButton: NSButton {
+        @objc func showDetails() { menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.minY), in: self) }
     }
 }
