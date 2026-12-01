@@ -92,9 +92,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.target = self
-        statusItem.button?.action = #selector(togglePanel)
-        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        if #available(macOS 27, *) {
+            // The menu-bar host decides whether the original press starts a session.
+            statusItem.expandedInterfaceDelegate = self
+        } else {
+            statusItem.button?.target = self
+            statusItem.button?.action = #selector(togglePanel)
+            statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        }
         loadTimetable()
         installObservers()
         if let preferences, preferences.validationError == nil {
@@ -318,6 +323,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     @objc func togglePanel() {
         if let panel, panel.isOpen { panel.close(); return }
+        openPanel()
+    }
+
+    private func openPanel() {
+        guard panel?.isOpen != true else { return }
         if location.permissionBlocked && waitingForTravelLocation { location.recheckPermission() }
         if panel == nil {
             let controller = PanelController(button: statusItem?.button)
@@ -329,6 +339,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             controller.view.quit.invoke = { [weak self] in self?.quit() }
             controller.didClose = { [weak self] in
                 guard let self else { return }
+                if #available(macOS 27, *) { self.statusItem?.expandedInterfaceSession?.cancel() }
                 if self.preferences?.displayMode == .clock, let snapshot = self.snapshot {
                     self.scheduleDisplay(now: Date(), snapshot: snapshot)
                 }
@@ -548,5 +559,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
         if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
+    }
+}
+
+@available(macOS 27, *)
+extension AppController: @MainActor NSStatusItemExpandedInterfaceDelegate {
+    func statusItem(_ statusItem: NSStatusItem, didBegin expandedInterfaceSession: NSStatusItemExpandedInterfaceSession) {
+        openPanel()
+    }
+
+    func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
+        panel?.close()
     }
 }

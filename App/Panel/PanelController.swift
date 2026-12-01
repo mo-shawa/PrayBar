@@ -132,7 +132,7 @@ final class PanelController {
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(window)
-        button?.highlight(true)
+        if #unavailable(macOS 27) { button?.highlight(true) }
         fade(to: 1, duration: 0.16)
         installMonitors()
     }
@@ -144,7 +144,7 @@ final class PanelController {
         monitors.removeAll()
         for (center, observer) in observers { center.removeObserver(observer) }
         observers.removeAll()
-        button?.highlight(false)
+        if #unavailable(macOS 27) { button?.highlight(false) }
         didClose?()
         let dismissal = DispatchWorkItem { [weak self] in
             guard let self else { return }
