@@ -11,7 +11,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private let cache = ScheduleCache()
     private let scheduler: UpdateScheduler
     private var statusItem: NSStatusItem!
-    private var panel: PanelController?
+    private(set) var panel: PanelController?
     // The full timetable and location diagnostics are available from Settings.
     lazy var menu: NSMenu = {
         let menu = NSMenu()
@@ -310,10 +310,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         statusItem?.button?.setAccessibilityLabel("PrayBar, \(title)")
     }
 
-    @objc private func togglePanel() {
+    @objc func togglePanel() {
         if let panel, panel.isOpen { panel.close(); return }
         if panel == nil {
-            let controller = PanelController(button: statusItem.button)
+            let controller = PanelController(button: statusItem?.button)
             controller.view.location.invoke = { [weak self] in self?.performLocationAction() }
             controller.view.notifications.invoke = { [weak self] in self?.toggleNotifications() }
             controller.view.settings.invoke = { [weak self] in self?.showSettings() }

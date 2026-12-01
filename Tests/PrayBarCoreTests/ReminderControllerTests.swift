@@ -687,3 +687,187 @@ extension ReminderControllerTests {
         XCTAssertEqual(actualStarts, Set(futureStarts))
     }
 }
+
+extension ReminderControllerTests {
+    func testReviewSwitchSignalsNoWorkingRemindersWhenEveryAddFails() async throws {
+        let name = "PrayBarTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PreferenceStore(defaults: defaults)
+        var prefs = manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman")
+        prefs.notifications = .init()
+        store.save(prefs)
+        let center = MovingCenter()
+        center.now = Date()
+        center.refuse = Set(PrayerName.allCases.map { "Time for \($0.rawValue)" })
+        let controller = client(center)
+        let timer = UpdateScheduler()
+        let app = AppController(store: store, scheduler: timer, notificationController: controller)
+        defer { timer.cancel() }
+        app.loadTimetable()
+        app.togglePanel()
+        let panel = try XCTUnwrap(app.panel)
+        defer { panel.close() }
+        XCTAssertTrue(panel.isOpen)
+        panel.view.notifications.performClick(nil)
+        await controller.work?.value
+        XCTAssertTrue(center.pending.isEmpty)
+        XCTAssertTrue(controller.status.hasPrefix("Could not schedule notifications:"))
+        XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminder error") == true)
+        XCTAssertEqual(panel.view.notifications.accessibilityHelp(), controller.status)
+        XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Int, 1)
+    }
+
+    func testReviewPanelRestoresMostRecentSettingsSelection() async throws {
+        let name = "PrayBarTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PreferenceStore(defaults: defaults)
+        var prefs = manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman")
+        prefs.notifications = .init(beforePrayer: true, reminderMinutes: 31)
+        store.save(prefs)
+        let center = MovingCenter()
+        center.now = Date()
+        let controller = client(center)
+        let timer = UpdateScheduler()
+        let app = AppController(store: store, scheduler: timer, notificationController: controller)
+        defer { timer.cancel() }
+        app.loadTimetable()
+        app.togglePanel()
+        let panel = try XCTUnwrap(app.panel)
+        defer { panel.close() }
+        XCTAssertTrue(panel.isOpen)
+        panel.view.notifications.performClick(nil) // Remembers advance only.
+        await controller.work?.value
+        prefs.notifications = .init(atPrayer: true, reminderMinutes: 31)
+        app.apply(prefs)
+        await controller.work?.value
+        XCTAssertTrue(center.pending.values.allSatisfy { $0.content.title.hasPrefix("Time for ") })
+        XCTAssertFalse(center.pending.isEmpty)
+        prefs.notifications = .init(reminderMinutes: 31)
+        app.apply(prefs)
+        await controller.work?.value
+        XCTAssertTrue(center.pending.isEmpty)
+        panel.view.notifications.performClick(nil)
+        await controller.work?.value
+        XCTAssertEqual(store.loadPreferences()?.notifications, .init(atPrayer: true, reminderMinutes: 31))
+        XCTAssertTrue(center.pending.values.allSatisfy { $0.content.title.hasPrefix("Time for ") })
+    }
+
+}
+
+extension ReminderControllerTests {
+    func testUnansweredPromptSurvivesRapidOffOnAndReportsPending() async throws {
+        let name = "PrayBarTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PreferenceStore(defaults: defaults)
+        var prefs = manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman")
+        prefs.notifications = .init()
+        store.save(prefs)
+        let center = MovingCenter()
+        center.access = .notDetermined
+        center.hold = .permission
+        let entered = expectation(description: "First permission request suspended")
+        center.onHold = { entered.fulfill() }
+        let controller = client(center)
+        let app = AppController(store: store, notificationController: controller)
+        app.loadTimetable()
+        app.togglePanel()
+        let panel = try XCTUnwrap(app.panel)
+        defer { panel.close() }
+        panel.view.notifications.performClick(nil)
+        await fulfillment(of: [entered], timeout: 3)
+        await controller.work?.value
+        XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Awaiting permission") == true)
+        let first = controller.permissionPrompt
+        panel.view.notifications.performClick(nil)
+        panel.view.notifications.performClick(nil)
+        await controller.work?.value
+        center.release()
+        await first?.value
+        await controller.permissionPrompt?.value
+        await controller.work?.value
+        XCTAssertEqual(center.calls.filter { $0 == .permission }.count, 1)
+    }
+
+    func testBlockedTravelAndPermissionRestorationOnActivationAndOpening() async throws {
+        let name = "PrayBarTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PreferenceStore(defaults: defaults)
+        var prefs = Preferences()
+        prefs.notifications = .init(atPrayer: true)
+        store.save(prefs)
+        let zone = TimeZone.current
+        store.save(LocationFix(point: .init(latitude: 31.95, longitude: 35.93), acquiredAt: Date(),
+                               timeZoneIdentifier: zone.identifier == "Europe/London" ? "Asia/Amman" : "Europe/London"))
+        let timer = UpdateScheduler()
+        let controller = client(MovingCenter())
+        let app = AppController(store: store, scheduler: timer, notificationController: controller)
+        defer { timer.cancel() }
+        app.loadTimetable()
+        let id = try XCTUnwrap(app.location.begin(in: zone))
+        app.location.finish(id: id, failure: "Location permission denied.", permissionBlocked: true)
+        app.togglePanel()
+        let panel = try XCTUnwrap(app.panel)
+        defer { panel.close() }
+        await controller.work?.value
+        XCTAssertEqual(app.lastTitle, "Prayer · Location needed")
+        XCTAssertEqual(panel.view.state?.name, "Location needed")
+        XCTAssertEqual(panel.view.state?.place.action, .allow)
+        XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminders paused") == true)
+        XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Int, 1)
+        app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        XCTAssertEqual(panel.view.state?.place.action, .retry)
+        XCTAssertEqual(panel.view.state?.name, "Waiting for location")
+        XCTAssertNotNil(timer.scheduledDate)
+    }
+}
+
+extension ReminderControllerTests {
+    func testOpenSettingsShowsWhatSaveCommitsAfterPanelEdits() async throws {
+        let name = "PrayBarTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = PreferenceStore(defaults: defaults)
+        var prefs = manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman")
+        prefs.notifications = .init()
+        store.save(prefs)
+        let controller = client(MovingCenter())
+        let app = AppController(store: store, notificationController: controller)
+        app.loadTimetable()
+        app.perform(NSSelectorFromString("showSettings"))
+        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "PrayBar Settings" && $0.isVisible })
+        defer { window.close(); app.panel?.close() }
+        func control(_ title: String) throws -> NSAccessibilityProtocol {
+            func find(_ element: NSAccessibilityProtocol) -> NSAccessibilityProtocol? {
+                if element.accessibilityLabel() == title || element.accessibilityTitle() == title { return element }
+                for child in element.accessibilityChildren() ?? [] {
+                    if let child = child as? NSAccessibilityProtocol, let match = find(child) { return match }
+                }
+                return nil
+            }
+            return try XCTUnwrap(find(window), title)
+        }
+        try await Task.sleep(nanoseconds: 150_000_000)
+        let start = "At the start of each prayer"
+        XCTAssertEqual(try control(start).accessibilityValue() as? Int, 0)
+        app.togglePanel()
+        let panel = try XCTUnwrap(app.panel)
+        panel.view.notifications.performClick(nil)
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(try control(start).accessibilityValue() as? Int, 1, "Untouched form follows the panel")
+        // The person explicitly returns to the same on value. A later external change must not replace that edit.
+        panel.close()
+        _ = try control(start).accessibilityPerformPress()
+        _ = try control(start).accessibilityPerformPress()
+        app.togglePanel()
+        panel.view.notifications.performClick(nil)
+        panel.close()
+        try await Task.sleep(nanoseconds: 120_000_000)
+        XCTAssertEqual(try control(start).accessibilityValue() as? Int, 1)
+        _ = try control("Save").accessibilityPerformPress()
+        XCTAssertEqual(store.loadPreferences()?.notifications.atPrayer, true)
+    }
+}
