@@ -38,9 +38,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private var activeInputs: ScheduleInputs?
     private(set) var lastTitle = ""
     private var currentStop: UpcomingStop?
-    private var notificationController: NotificationController? {
-        didSet { observeReminderPresentation() }
-    }
+    private var notificationController: NotificationController?
     private var notificationConfiguration: NotificationConfiguration?
     private struct NotificationConfiguration: Equatable {
         let inputs: ScheduleInputs?
@@ -108,7 +106,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     func applicationDidBecomeActive(_ notification: Notification) {
         guard location != nil else { return }
-        if preferences?.locationMode == .automatic { location.recheckPermission() }
+        if location.permissionBlocked && waitingForTravelLocation { location.recheckPermission() }
         update()
         // Rebuild the pending plan only if permission actually changed.
         notificationController?.refreshAuthorization { [weak self] in
@@ -196,8 +194,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             if menuIsOpen && (waitingForTravelLocation || activeInputs != priorInputs || priorRollover != snapshot?.rollover) {
                 populateMenu(now: now)
             }
-            refreshReminderPresentation(now: now)
             updateNotifications(force: refreshNotifications, requestPermission: requestNotificationPermission)
+            refreshReminderPresentation(now: now)
         }
 
         guard let preferences, preferences.validationError == nil else { setTitle("Prayer · Check settings"); return }
@@ -262,6 +260,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         if notificationController == nil { notificationController = NotificationController() }
         notificationController?.onStatusChange = { [weak self] status in
             self?.notificationStatusRow?.title = status
+            self?.refreshReminderPresentation()
         }
         notificationController?.update(snapshot: snapshot, inputs: activeInputs, preferences: options)
         if requestPermission {
@@ -315,7 +314,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     @objc func togglePanel() {
         if let panel, panel.isOpen { panel.close(); return }
-        if preferences?.locationMode == .automatic { location.recheckPermission() }
+        if location.permissionBlocked && waitingForTravelLocation { location.recheckPermission() }
         if panel == nil {
             let controller = PanelController(button: statusItem?.button)
             controller.view.location.invoke = { [weak self] in self?.performLocationAction() }
@@ -324,7 +323,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             controller.view.quit.invoke = { [weak self] in self?.quit() }
             controller.didClose = { [weak self] in
                 guard let self else { return }
-                self.observeReminderPresentation()
                 if self.preferences?.displayMode == .clock, let snapshot = self.snapshot {
                     self.scheduleDisplay(now: Date(), snapshot: snapshot)
                 }
@@ -334,27 +332,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let now = Date()
         update(now: now)
         panel?.open(panelState(now: now))
-        observeReminderPresentation()
         if preferences?.displayMode == .clock, let snapshot { scheduleDisplay(now: now, snapshot: snapshot) }
-    }
-
-    // The release candidate can create the notification controller on first enable.
-    private func observeReminderPresentation() {
-        guard panel?.isOpen == true || settingsForm != nil else {
-            notificationController?.onPresentationChange = nil
-            return
-        }
-        notificationController?.onPresentationChange = { [weak self] in self?.refreshReminderPresentation() }
     }
 
     private func refreshReminderPresentation(now: Date = Date()) {
         if let form = settingsForm, let options = preferences?.notifications {
             form.follow(options, status: reminderStatus.detail)
         }
-        refreshPanel(now: now)
-    }
-
-    private func refreshPanel(now: Date) {
         guard let panel, panel.isOpen else { return }
         panel.view.show(panelState(now: now))
     }
@@ -374,16 +358,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         guard preferences?.notifications.isEnabled == true else { return .off }
         let controller = notificationController
         if controller?.authorizationStatus == .denied { return .denied }
-        if controller?.authorizationStatus == .notDetermined, controller?.permissionPrompt != nil { return .awaitingPermission }
         if waitingForTravelLocation { return .paused }
-        if let status = controller?.status, status.hasPrefix("Could not schedule notifications:") { return .failed(status) }
-        if controller?.authorizationStatus == .notDetermined { return .permissionNeeded }
-        guard snapshot?.today != nil else { return .noTimetable }
-        switch controller?.status {
-        case "Notifications enabled.": return .on
-        case "No upcoming prayer notifications.": return .noUpcoming
-        default: return .checking
+        if let controller, controller.work == nil, controller.status.hasPrefix("Could not schedule notifications:") {
+            return .failed(controller.status)
         }
+        return .on
     }
 
     private func performLocationAction() {
@@ -399,19 +378,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     private func toggleNotifications() {
         guard var draft = preferences else { return }
-        if panel?.view.state?.notifications == .denied {
-            panel?.close()
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-            return
-        }
-        if panel?.view.state?.notifications == .permissionNeeded {
-            update(refreshNotifications: true, requestNotificationPermission: true)
-            return
-        }
         store.toggleNotifications(in: &draft.notifications)
-        preferences = draft
-        store.save(draft)
-        update(refreshNotifications: true, requestNotificationPermission: draft.notifications.isEnabled)
+        savePreferences(draft)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -520,7 +488,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         }, close: { [weak self] in self?.settingsWindow?.close() })
         window.contentView = NSHostingView(rootView: view)
         settingsForm = view.form
-        observeReminderPresentation()
         settingsWindow = window
         window.center(); window.makeKeyAndOrderFront(nil)
     }
@@ -545,11 +512,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         location.cancel()
         locationRefreshPending = false
         travelFailures = 0
+        settingsWindow?.close()
+        savePreferences(draft)
+        if !paused || waitingForTravelLocation { refreshAutomaticLocation(userInitiated: true) }
+    }
+
+    private func savePreferences(_ draft: Preferences) {
         preferences = draft
         store.save(draft)
-        settingsWindow?.close()
         update(refreshNotifications: true, requestNotificationPermission: draft.notifications.isEnabled)
-        if !paused || waitingForTravelLocation { refreshAutomaticLocation(userInitiated: true) }
     }
     func windowWillClose(_ notification: Notification) {
         // Destroy the hosted form, including all SwiftUI state. No hidden settings tree.
@@ -557,7 +528,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         settingsWindow?.delegate = nil
         settingsWindow = nil
         settingsForm = nil
-        observeReminderPresentation()
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         panel?.close()

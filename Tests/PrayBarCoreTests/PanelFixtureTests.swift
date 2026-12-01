@@ -8,11 +8,11 @@ enum PanelFixture: String, CaseIterable {
     case previousEvening, nextUnavailable
     case matched, mosquePaused, longManual, longSaved, locating, noLocation, unavailable, invalid, refreshing
 
-    case awaitingPermission, permissionNeeded, remindersPaused, remindersUnavailable, noUpcoming, reminderError, checkingReminders
+    case remindersPaused, reminderError, tromso
     case apia, kiritimati, missingSunrise, veryLongManual, travelLookup
 
     func state() -> PanelState {
-        let zoneName = self == .apia ? "Pacific/Apia" : self == .kiritimati ? "Pacific/Kiritimati" : "Asia/Amman"
+        let zoneName = self == .apia ? "Pacific/Apia" : self == .kiritimati ? "Pacific/Kiritimati" : self == .tromso ? "Europe/Oslo" : "Asia/Amman"
         let zone = TimeZone(identifier: zoneName)!
         let day = ISO8601DateFormatter().date(from: "2026-10-01T00:00:00+03:00")!
         var prefs = Preferences()
@@ -47,17 +47,18 @@ enum PanelFixture: String, CaseIterable {
             prefs.manualTimeZone = zone.identifier
             prefs.locationLabel = self == .manual ? "Thiruvananthapuram" : "San Pedro de Atacama"
             if self == .veryLongManual { prefs.locationLabel += ", Antofagasta Region" }
+        case .tromso:
+            prefs.locationMode = .manual
+            prefs.manualTimeZone = zone.identifier
+            prefs.manualPoint = .init(latitude: 69.6492, longitude: 18.9553)
+            prefs.locationLabel = "Tromsø"
+            prefs.method = .ummAlQura
         case .apia, .kiritimati:
             prefs.locationMode = .manual
             prefs.manualTimeZone = zone.identifier
             prefs.manualPoint = self == .apia ? .init(latitude: -13.8333, longitude: -171.75) : .init(latitude: 1.87, longitude: -157.43)
-        case .awaitingPermission: notifications = .awaitingPermission
-        case .permissionNeeded: notifications = .permissionNeeded
         case .remindersPaused: notifications = .paused
-        case .remindersUnavailable: notifications = .noTimetable
-        case .noUpcoming: notifications = .noUpcoming; nowMinutes = 1200
         case .reminderError: notifications = .failed("Could not schedule notifications: the service refused the request.")
-        case .checkingReminders: notifications = .checking
         case .missingSunrise: nowMinutes = 528
         case .notificationsOn: notifications = .on
         case .notificationsDenied: notifications = .denied
@@ -80,13 +81,13 @@ enum PanelFixture: String, CaseIterable {
             }, sunrise: self == .missingSunrise ? nil : times[1])!
         }
         var now = day.addingTimeInterval(TimeInterval(nowMinutes * 60))
-        let hasTimes = ![.waiting, .deniedAfterTravel, .noLocation, .locating, .unavailable, .invalid, .remindersPaused, .remindersUnavailable, .travelLookup].contains(self)
+        let hasTimes = ![.waiting, .deniedAfterTravel, .noLocation, .locating, .unavailable, .invalid, .remindersPaused, .travelLookup].contains(self)
         let minutes = self == .matched ? [309, 384, 746, 949, 1108, 1183] : [309, self == .sunrise ? 384 : 390, 747, 948, 1101, 1178]
         let previous = self == .previousEvening ? schedule(day.addingTimeInterval(-86400), minutes: [309, 390, 747, 948, 1380, 1470]) : nil
         var snapshot = ScheduleSnapshot(previous: previous, today: hasTimes ? schedule(day, minutes: minutes) : nil,
-                                        tomorrow: hasTimes && ![.nextUnavailable, .noUpcoming].contains(self) ? schedule(tomorrow, minutes: [310, 391, 747, 947, 1100, 1176]) : nil, rollover: tomorrow)
-        if self == .apia || self == .kiritimati {
-            now = ISO8601DateFormatter().date(from: "2026-11-29T18:00:00Z")!
+                                        tomorrow: hasTimes && self != .nextUnavailable ? schedule(tomorrow, minutes: [310, 391, 747, 947, 1100, 1176]) : nil, rollover: tomorrow)
+        if [.apia, .kiritimati, .tromso].contains(self) {
+            now = ISO8601DateFormatter().date(from: self == .tromso ? "2026-05-17T21:50:00Z" : "2026-11-29T18:00:00Z")!
             snapshot = ScheduleCache().snapshot(at: now, inputs: prefs.inputs(cache: nil, systemTimeZone: zone)!)
         }
         let place = PanelPlace.make(preferences: prefs, location: location, blocked: blocked, zone: placeZone,
@@ -105,16 +106,12 @@ final class PanelFixtureTests: XCTestCase {
             XCTAssertEqual(value.heading, fixture == .matched ? "Mosque times" : "Prayer times")
             switch fixture {
             case .apia, .kiritimati: XCTAssertEqual(value.date, "Mon 30 Nov"); XCTAssertEqual(value.name, "Dhuhr")
-            case .awaitingPermission: XCTAssertEqual(value.notifications.title, "Awaiting permission")
-            case .permissionNeeded: XCTAssertEqual(value.notifications.title, "Permission needed")
             case .remindersPaused: XCTAssertEqual(value.notifications.title, "Reminders paused")
-            case .remindersUnavailable: XCTAssertEqual(value.notifications.title, "Timetable needed")
-            case .noUpcoming: XCTAssertEqual(value.notifications.title, "No upcoming reminders")
             case .reminderError: XCTAssertEqual(value.notifications.title, "Reminder error")
-            case .checkingReminders: XCTAssertEqual(value.notifications.title, "Checking reminders")
             case .missingSunrise: XCTAssertEqual(value.times[1], "—"); XCTAssertGreaterThan(value.progress, 0)
             case .veryLongManual: XCTAssertTrue(value.place.title.contains("Antofagasta"))
             case .travelLookup: XCTAssertEqual(value.name, "Waiting for location"); XCTAssertEqual(value.place.action, .waiting)
+            case .tromso: XCTAssertEqual(value.clock, "00:20⁺¹"); XCTAssertEqual(value.times[5], "01:50⁺¹")
             case .previousEvening: XCTAssertEqual(value.date, "Yesterday · Wed 30 Sep"); XCTAssertEqual(value.name, "Isha")
             case .nextUnavailable: XCTAssertEqual(value.name, "Next unavailable"); XCTAssertFalse(value.times.contains("—"))
             case .normal: XCTAssertEqual(value.countdown, "in 42 min")

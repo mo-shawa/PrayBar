@@ -75,7 +75,8 @@ final class PanelView: PanelPart {
     let notifications = PanelRow(y: 201, title: "Notifications", symbol: "bell")
     let settings = PanelRow(y: 244, title: "Settings…", symbol: "gearshape", shortcut: "⌘,")
     let quit = PanelRow(y: 274, title: "Quit PrayBar", symbol: "power", shortcut: "⌘Q")
-    var controls: [PanelRow] { [location, notifications, settings, quit] }
+    let notificationSettings = PanelAction(frame: .init(x: 192, y: 201, width: 65, height: 30), label: "Open notification settings")
+    var controls: [PanelAction] { [location, notifications, notificationSettings, settings, quit] }
 
     private let header = PanelPart(8, 8, 288, 30)
     private let heading = PanelLabel(.init(x: 6, y: 7, width: 140, height: 16), size: 13)
@@ -105,6 +106,13 @@ final class PanelView: PanelPart {
             view.identifier = .init(id)
             addSubview(view)
         }
+        notificationSettings.identifier = .init("notificationSettings")
+        let link = PanelLabel(notificationSettings.bounds, size: 12, alignment: .center)
+        link.set("Settings…", color: PanelColor.link)
+        notificationSettings.addSubview(link)
+        notificationSettings.toolTip = "Open notification settings"
+        notificationSettings.isHidden = true
+        addSubview(notificationSettings)
         header.addSubview(heading)
         header.addSubview(date)
         card.addSubview(summary)
@@ -124,7 +132,6 @@ final class PanelView: PanelPart {
         timeline.setAccessibilityLabel("Daily timetable")
         timeline.setAccessibilityChildren(stops)
         card.setAccessibilityChildren([summary, timeline])
-        setAccessibilityChildren([header, summary, timeline] + controls)
         glyph.setAccessibilityElement(false)
         refresh.image = panelSymbol("arrow.clockwise", size: 12)
         refresh.contentTintColor = PanelColor.secondary
@@ -173,13 +180,14 @@ final class PanelView: PanelPart {
             header.toolTip = description
         }
         if old?.name != value.name { name.set(value.name, weight: .semibold) }
-        if old?.clock != value.clock { time.set(value.clock, weight: .light) }
+        let clock = value.clock.prefix(while: { !"⁺⁻*".contains($0) })
+        if old?.clock != value.clock { time.set(String(clock), weight: .light, dayMark: String(value.clock.dropFirst(clock.count))) }
         if old?.countdown != value.countdown { countdown.set(value.countdown, color: PanelColor.secondary) }
         let next = value.stop.flatMap { TimetableStop.timeline.firstIndex(of: $0) }
         if old?.countdown != value.countdown || old?.clock != value.clock || old?.name != value.name || old?.otherDates != value.otherDates {
             let prefix = value.stop == nil ? "" : "Next: "
             let date = next.flatMap { value.otherDates[$0] }.map { ", " + $0 } ?? ""
-            let description = "\(prefix)\(value.name), \(value.countdown), \(value.clock)\(date)"
+            let description = "\(prefix)\(value.name), \(value.countdown), \(clock)\(date)"
             summary.setAccessibilityValue(description)
             summary.toolTip = description
         }
@@ -208,6 +216,11 @@ final class PanelView: PanelPart {
         if old?.place != value.place { show(place: value.place) }
         if old?.notifications != value.notifications {
             let choice = value.notifications
+            if old == nil || (old?.notifications == .denied) != (choice == .denied) {
+                notificationSettings.isHidden = choice != .denied
+                setAccessibilityChildren([header, summary, timeline] + controls.filter { !$0.isHidden })
+                if notificationSettings.isHidden, window?.firstResponder === notificationSettings { window?.makeFirstResponder(notifications) }
+            }
             notifications.text.set(choice.title)
             toggle?.state = choice == .off ? .off : .on
             notifications.setAccessibilityLabel("Prayer notifications. " + choice.title)

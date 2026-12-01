@@ -27,21 +27,16 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         return formatter
     }()
     private var authorizationCheck: Task<Void, Never>?
-    private var wantsPermission = false
-    private(set) var permissionPrompt: Task<Void, Never>? {
-        didSet { onPresentationChange?() }
-    }
-    var onPresentationChange: (() -> Void)?
-    private(set) var authorizationStatus: UNAuthorizationStatus? {
-        didSet { if oldValue != authorizationStatus { onPresentationChange?() } }
-    }
+    private(set) var permissionPrompt: Task<Void, Never>?
+    private(set) var authorizationStatus: UNAuthorizationStatus?
     private var retryScheduling = false
     private var adding = false
-    private(set) var work: Task<Void, Never>?
-    var onStatusChange: ((String) -> Void)?
-    private(set) var status = "Notifications off." {
-        didSet { if status != oldValue { onStatusChange?(status); onPresentationChange?() } }
+    // Publish the completed queue result, including an unchanged result for a new plan.
+    private(set) var work: Task<Void, Never>? {
+        didSet { if work == nil { onStatusChange?(status) } }
     }
+    var onStatusChange: ((String) -> Void)?
+    private(set) var status = "Notifications off."
 
     convenience override init() {
         let center = UNUserNotificationCenter.current()
@@ -56,7 +51,10 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
 
     func update(snapshot: ScheduleSnapshot?, inputs: ScheduleInputs?, preferences: NotificationPreferences) {
         authorizationCheck?.cancel()
-        if !preferences.isEnabled { wantsPermission = false }
+        if !preferences.isEnabled {
+            permissionPrompt?.cancel()
+            permissionPrompt = nil
+        }
         let submitting = adding ? work : nil
         work?.cancel()
         work = Task {
@@ -138,14 +136,13 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     // Permission can take as long as the person needs. Other plans, including disabling
     // reminders, can reconcile while the dialog is open. Its answer uses the latest inputs.
     func requestPermission(onChange: @escaping () -> Void) {
-        wantsPermission = true
         guard permissionPrompt == nil else { return }
         permissionPrompt = Task {
             defer { if !Task.isCancelled { permissionPrompt = nil } }
-            guard await center.authorization() == .notDetermined, wantsPermission, !Task.isCancelled else { return }
+            guard await center.authorization() == .notDetermined, !Task.isCancelled else { return }
             do { _ = try await center.requestAuthorization(options: [.alert, .sound]) }
-            catch { if wantsPermission, !Task.isCancelled { status = "Could not schedule notifications: \(error.localizedDescription)" } }
-            if wantsPermission, !Task.isCancelled { onChange() }
+            catch { if !Task.isCancelled { status = "Could not schedule notifications: \(error.localizedDescription)" } }
+            if !Task.isCancelled { onChange() }
         }
     }
 

@@ -4,19 +4,25 @@ import QuartzCore
 final class TimetablePanel: NSPanel {
     var dismiss: (() -> Void)?
     var command: ((String) -> Bool)?
-    var rows: [PanelRow] = []
+    var rows: [PanelAction] = []
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-    override func cancelOperation(_ sender: Any?) { dismiss?() }
-    override func accessibilityPerformCancel() -> Bool { dismiss?(); return true }
+    override func cancelOperation(_ sender: Any?) { if !ignoresMouseEvents { dismiss?() } }
+    override func accessibilityPerformCancel() -> Bool {
+        guard !ignoresMouseEvents else { return false }
+        dismiss?()
+        return true
+    }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard !ignoresMouseEvents else { return false }
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            let key = event.charactersIgnoringModifiers, command?(key) == true { return true }
         return super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {
-        let enabled = rows.filter(\.isEnabled)
+        guard !ignoresMouseEvents else { return }
+        let enabled = rows.filter { $0.isEnabled && !$0.isHidden }
         guard !enabled.isEmpty else { super.keyDown(with: event); return }
         let index = enabled.firstIndex { $0 === firstResponder }
         switch event.keyCode {
@@ -34,6 +40,7 @@ final class TimetablePanel: NSPanel {
     // AppKit normally filters Tab according to the system's full-keyboard-access
     // preference. A menu always offers all its commands.
     override func sendEvent(_ event: NSEvent) {
+        guard !ignoresMouseEvents else { return }
         if event.type == .keyDown, [48, 125, 126, 53, 36, 76, 49].contains(event.keyCode),
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             keyDown(with: event)
@@ -58,13 +65,15 @@ final class PanelController {
     private(set) var monitors: [Any] = []
     private(set) var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private weak var button: NSStatusBarButton?
-    private(set) var isOpen = false
+    var isOpen: Bool { !window.ignoresMouseEvents }
+    private(set) var pendingDismissal: DispatchWorkItem?
     var didClose: (() -> Void)?
 
     init(button: NSStatusBarButton?) {
         self.button = button
         let rect = NSRect(origin: .zero, size: PanelView.size)
         window = TimetablePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        window.ignoresMouseEvents = true
         root.addSubview(solid)
         root.addSubview(view)
         window.isFloatingPanel = true
@@ -79,6 +88,10 @@ final class PanelController {
         window.animationBehavior = .none
         window.setAccessibilityLabel("PrayBar")
         window.rows = view.controls
+        view.notificationSettings.invoke = { [weak self] in
+            self?.close()
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+        }
         window.dismiss = { [weak self] in self?.close() }
         window.command = { [weak self] key in
             switch key {
@@ -104,7 +117,9 @@ final class PanelController {
         if let icon, screen.frame.intersects(icon), mouseScreen == nil || icon.insetBy(dx: -2, dy: -2).contains(mouse) {
             center = icon.midX
         } else { center = mouseScreen != nil ? mouse.x : screen.visibleFrame.midX }
-        isOpen = true
+        pendingDismissal?.cancel()
+        pendingDismissal = nil
+        window.ignoresMouseEvents = false
         if surface == nil {
             let material = makeSurface()
             root.addSubview(material, positioned: .below, relativeTo: solid)
@@ -124,15 +139,16 @@ final class PanelController {
 
     func close() {
         guard isOpen else { return }
-        isOpen = false
+        window.ignoresMouseEvents = true
         monitors.forEach(NSEvent.removeMonitor)
         monitors.removeAll()
         for (center, observer) in observers { center.removeObserver(observer) }
         observers.removeAll()
         button?.highlight(false)
         didClose?()
-        fade(to: 0, duration: 0.2) { [weak self] in
-            guard let self, !self.isOpen else { return }
+        let dismissal = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingDismissal = nil
             self.window.orderOut(nil)
             self.window.contentView = nil
             // AppKit's glass and switch have private always-backed views. Release
@@ -142,6 +158,8 @@ final class PanelController {
             self.surface = nil
             self.releaseBacking(of: self.root)
         }
+        pendingDismissal = dismissal
+        fade(to: 0, duration: 0.2) { dismissal.perform() }
     }
 
     private func makeSurface() -> NSView {
@@ -164,7 +182,7 @@ final class PanelController {
     }
 
     private func releaseBacking(of view: NSView) {
-        for child in view.subviews where child is PanelPart || child is PanelRow {
+        for child in view.subviews where child is PanelPart || child is PanelAction {
             releaseBacking(of: child)
         }
         view.layer = nil
@@ -197,18 +215,18 @@ final class PanelController {
             return event
         }) { monitors.append(token) }
         let workspace = NSWorkspace.shared.notificationCenter
-        observe(NSWindow.didResignKeyNotification, object: window, center: .default) { [weak self] in self?.close() }
-        observe(NSApplication.didResignActiveNotification, center: .default) { [weak self] in self?.close() }
+        observe(NSWindow.didResignKeyNotification, object: window, center: .default) { [weak self] _ in self?.close() }
+        observe(NSApplication.didResignActiveNotification, center: .default) { [weak self] _ in self?.close() }
         // The nonactivating panel can be key while a different application is frontmost.
-        observe(NSWorkspace.didActivateApplicationNotification, center: workspace) { [weak self] in
-            if NSWorkspace.shared.frontmostApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier { self?.close() }
+        observe(NSWorkspace.didActivateApplicationNotification, center: workspace) { [weak self] note in
+            if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, app != .current { self?.close() }
         }
-        observe(NSWorkspace.activeSpaceDidChangeNotification, center: workspace) { [weak self] in self?.close() }
-        observe(NSApplication.didChangeScreenParametersNotification, center: .default) { [weak self] in self?.close() }
-        observe(NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, center: workspace) { [weak self] in self?.refreshMaterial() }
+        observe(NSWorkspace.activeSpaceDidChangeNotification, center: workspace) { [weak self] _ in self?.close() }
+        observe(NSApplication.didChangeScreenParametersNotification, center: .default) { [weak self] _ in self?.close() }
+        observe(NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, center: workspace) { [weak self] _ in self?.refreshMaterial() }
     }
 
-    private func observe(_ name: Notification.Name, object: AnyObject? = nil, center: NotificationCenter, action: @escaping () -> Void) {
-        observers.append((center, center.addObserver(forName: name, object: object, queue: .main) { _ in action() }))
+    private func observe(_ name: Notification.Name, object: AnyObject? = nil, center: NotificationCenter, action: @escaping (Notification) -> Void) {
+        observers.append((center, center.addObserver(forName: name, object: object, queue: .main) { action($0) }))
     }
 }

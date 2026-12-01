@@ -41,12 +41,16 @@ final class PanelLabel: PanelPart {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    func set(_ text: String, weight: NSFont.Weight = .regular, color: NSColor = PanelColor.label, detail: String = "") {
+    func set(_ text: String, weight: NSFont.Weight = .regular, color: NSColor = PanelColor.label, detail: String = "", dayMark: String = "") {
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         style.alignment = alignment
-        let value = NSMutableAttributedString(string: text, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight),
+        let value = NSMutableAttributedString(string: text, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: dayMark.isEmpty ? size : 22, weight: weight),
                                                                           .foregroundColor: color, .paragraphStyle: style])
+        if !dayMark.isEmpty {
+            value.append(NSAttributedString(string: dayMark, attributes: [.font: NSFont.systemFont(ofSize: 12), .baselineOffset: 6,
+                                                                          .foregroundColor: color, .paragraphStyle: style]))
+        }
         if !detail.isEmpty {
             value.append(NSAttributedString(string: detail, attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular),
                                                                           .foregroundColor: PanelColor.secondary, .paragraphStyle: style]))
@@ -79,39 +83,30 @@ func panelSymbol(_ name: String, size: CGFloat) -> NSImage? {
     NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .regular))
 }
 
-final class PanelRow: NSButton {
-    let icon = PanelSymbol(frame: NSRect(x: 6, y: 6, width: 18, height: 18))
-    let text = PanelLabel(NSRect(x: 32, y: 0, width: 188, height: 30), size: 13)
-    let hint = PanelLabel(NSRect(x: 224, y: 0, width: 58, height: 30), size: 12, alignment: .right)
+class PanelAction: NSButton {
     private var hover = false
     private var tracking: NSTrackingArea?
     var invoke: (() -> Void)?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { isEnabled }
 
-    init(y: CGFloat, title: String, symbol: String, shortcut: String = "") {
-        super.init(frame: NSRect(x: 8, y: y, width: 288, height: 30))
-        self.title = ""
+    init(frame: NSRect, label: String) {
+        super.init(frame: frame)
+        title = ""
         isBordered = false
         focusRingType = .exterior
         setButtonType(.momentaryPushIn)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(title)
-        icon.image = panelSymbol(symbol, size: 14)
-        icon.contentTintColor = PanelColor.label
-        icon.setAccessibilityElement(false)
-        for view in [icon, text, hint] { addSubview(view) }
-        text.set(title)
-        hint.set(shortcut, color: PanelColor.secondary)
+        setAccessibilityLabel(label)
         target = self
         action = #selector(press)
     }
     required init?(coder: NSCoder) { fatalError() }
-    @objc private func press() { invoke?() }
+    @objc private func press() { _ = accessibilityPerformPress() }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func accessibilityPerformPress() -> Bool {
-        guard isEnabled else { return false }
+        guard isEnabled, !isHidden, window?.ignoresMouseEvents == false else { return false }
         invoke?()
         return true
     }
@@ -137,6 +132,22 @@ final class PanelRow: NSButton {
     }
     override func mouseEntered(with event: NSEvent) { hover = true; needsDisplay = true }
     override func mouseExited(with event: NSEvent) { hover = false; needsDisplay = true }
+}
+
+final class PanelRow: PanelAction {
+    let icon = PanelSymbol(frame: NSRect(x: 6, y: 6, width: 18, height: 18))
+    let text = PanelLabel(NSRect(x: 32, y: 0, width: 188, height: 30), size: 13)
+    let hint = PanelLabel(NSRect(x: 224, y: 0, width: 58, height: 30), size: 12, alignment: .right)
+    init(y: CGFloat, title: String, symbol: String, shortcut: String = "") {
+        super.init(frame: NSRect(x: 8, y: y, width: 288, height: 30), label: title)
+        icon.image = panelSymbol(symbol, size: 14)
+        icon.contentTintColor = PanelColor.label
+        icon.setAccessibilityElement(false)
+        for view in [icon, text, hint] { addSubview(view) }
+        text.set(title)
+        hint.set(shortcut, color: PanelColor.secondary)
+    }
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 final class PanelRule: PanelPart {

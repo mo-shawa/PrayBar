@@ -60,33 +60,23 @@ struct PanelPlace: Equatable {
 }
 
 enum PanelNotifications: Equatable {
-    case off, on, denied, awaitingPermission, permissionNeeded, paused, noTimetable, noUpcoming, checking
+    case off, on, denied, paused
     case failed(String)
 
     var title: String {
         switch self {
         case .off, .on: return "Notifications"
         case .denied: return "Notifications blocked"
-        case .awaitingPermission: return "Awaiting permission"
-        case .permissionNeeded: return "Permission needed"
         case .paused: return "Reminders paused"
-        case .noTimetable: return "Timetable needed"
-        case .noUpcoming: return "No upcoming reminders"
-        case .checking: return "Checking reminders"
         case .failed: return "Reminder error"
         }
     }
     var detail: String {
         switch self {
         case .off: return "Prayer notifications are off."
-        case .on: return "Prayer notifications are enabled."
+        case .on: return "Prayer reminders are turned on."
         case .denied: return "Allow PrayBar in System Settings → Notifications."
-        case .awaitingPermission: return "Waiting for your answer to the notification permission request."
-        case .permissionNeeded: return "Allow notifications to receive reminders. Activate to request permission."
         case .paused: return "Reminders are paused until PrayBar confirms your location in this time zone."
-        case .noTimetable: return "Notifications need an available timetable."
-        case .noUpcoming: return "No upcoming prayer notifications."
-        case .checking: return "Checking whether prayer reminders are scheduled."
         case let .failed(message): return message
         }
     }
@@ -144,7 +134,7 @@ struct PanelState: Equatable {
         return Self(heading: mosque == .matched ? "Mosque times" : "Prayer times",
                     date: relative + date(civilDay), name: next?.stop.title ?? unavailable,
                     countdown: next.map { countdown(to: $0, now: now) } ?? (waiting ? "Times paused" : "Check settings"),
-                    clock: next.map { clock($0.time) } ?? "—", stop: next?.stop,
+                    clock: next.flatMap { TimetableStop.timeline.firstIndex(of: $0.stop) }.map { times[$0] } ?? "—", stop: next?.stop,
                     times: times, otherDates: otherDates,
                     progress: progress(to: next, day: day, now: now), place: place, notifications: notifications)
     }

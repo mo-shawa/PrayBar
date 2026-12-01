@@ -82,8 +82,8 @@ final class PanelRenderTests: XCTestCase {
     @MainActor func testKeyboardActionsAndDismissal() throws {
         _ = NSApplication.shared
         let panel = PanelController(button: nil)
-        panel.window.contentView = panel.view
-        panel.view.show(PanelFixture.normal.state())
+        panel.open(PanelFixture.normal.state())
+        defer { panel.close() }
         var actions: [String] = []
         panel.view.notifications.invoke = { actions.append("toggle") }
         panel.view.settings.invoke = { actions.append("settings") }
