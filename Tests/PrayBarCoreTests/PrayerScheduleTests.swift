@@ -32,7 +32,7 @@ final class PrayerScheduleTests: XCTestCase {
     func testTomorrowFailureBecomesUnavailableAfterIsha() throws {
         let config = inputs()
         let today = try XCTUnwrap(fixture(day: date(), inputs: config))
-        let snapshot = ScheduleSnapshot(previous: nil, today: today, tomorrow: nil, rollover: date(2026, 10, 1))
+        let snapshot = ScheduleSnapshot(previous: nil, today: today, tomorrow: nil, rollover: date(2026, 10, 1), calendar: config.calendar)
         XCTAssertEqual(snapshot.nextPrayer(at: date(2026, 9, 30, 19))?.name, .isha)
         XCTAssertNil(snapshot.nextPrayer(at: date(2026, 9, 30, 21)))
     }
@@ -106,7 +106,7 @@ final class PrayerScheduleTests: XCTestCase {
         _ = cache.snapshot(at: instant, inputs: inputs())
         let toronto = inputs(zone: "America/Toronto")
         let changed = cache.snapshot(at: instant, inputs: toronto)
-        XCTAssertEqual(calls, 6)
+        XCTAssertEqual(calls, 10)
         XCTAssertEqual(toronto.calendar.component(.day, from: changed.today!.day), 30)
         XCTAssertEqual(changed.nextPrayer(at: instant)?.name, .isha)
     }
@@ -125,15 +125,15 @@ final class PrayerScheduleTests: XCTestCase {
         let cache = ScheduleCache { day, input in calls += 1; return fixture(day: day, inputs: input) }
         _ = cache.snapshot(at: date(), inputs: inputs())
         for hour in 1...23 { _ = cache.snapshot(at: date(2026, 9, 30, hour), inputs: inputs()) }
-        XCTAssertEqual(calls, 3)
+        XCTAssertEqual(calls, 5)
         _ = cache.snapshot(at: date(2026, 10, 1), inputs: inputs())
-        XCTAssertEqual(calls, 4)
+        XCTAssertEqual(calls, 6)
         _ = cache.snapshot(at: date(2026, 10, 1), inputs: inputs(method: .egyptian))
-        XCTAssertEqual(calls, 7)
+        XCTAssertEqual(calls, 11)
         _ = cache.snapshot(at: date(2026, 10, 1), inputs: inputs(method: .egyptian, asr: .hanafi))
-        XCTAssertEqual(calls, 10)
+        XCTAssertEqual(calls, 16)
         _ = cache.snapshot(at: date(2026, 10, 1), inputs: inputs(point: GeoPoint(latitude: 32, longitude: 36)))
-        XCTAssertEqual(calls, 13)
+        XCTAssertEqual(calls, 21)
     }
 
     func testCalculationMethodAndAsrChangeActualTimes() throws {
@@ -169,16 +169,49 @@ final class PrayerScheduleTests: XCTestCase {
         XCTAssertNil(unavailable.today)
         XCTAssertNil(unavailable.nextPrayer(at: date()))
         for hour in 1...23 { _ = cache.snapshot(at: date(2026, 9, 30, hour), inputs: inputs()) }
-        XCTAssertEqual(calls, 3, "Failed calculations must also be cached.")
+        XCTAssertEqual(calls, 5, "Failed calculations must also be cached.")
         XCTAssertEqual(Indicator.nextUpdate(now: date(), snapshot: unavailable, mode: .countdown), unavailable.rollover)
     }
 
     func testCountdownWholeMinutesIsDerivedFromNow() {
         let prayer = date(2026, 9, 30, 16, 10)
-        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-42 * 60 - 59)), "42m")
+        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-42 * 60 - 59)), "43m")
         XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-372 * 60)), "6h 12m")
-        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-59)), "0m")
+        XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(-59)), "1m")
         XCTAssertEqual(Indicator.countdown(to: prayer, now: prayer.addingTimeInterval(60)), "0m")
+    }
+
+    func testFractionalFinalMinuteEndsAtThePrayerInstant() throws {
+        let snapshot = ScheduleCache(calculate: fixture).snapshot(at: date(), inputs: inputs())
+        let fajr = try XCTUnwrap(snapshot.today?.prayers.first)
+        for seconds in [60.0, 1.0, 0.001] {
+            let now = fajr.time.addingTimeInterval(-seconds)
+            XCTAssertEqual(snapshot.nextPrayer(at: now), fajr)
+            XCTAssertEqual(Indicator.countdown(to: fajr.time, now: now), "1m")
+        }
+        XCTAssertEqual(snapshot.nextPrayer(at: fajr.time)?.name, .dhuhr)
+    }
+
+    func testTomorrowOnlyOverlapIsCausedByOffsetsAndProducesTheSameTimesAfterMidnight() throws {
+        let base = inputs()
+        let start = date()
+        let tomorrow = date(2026, 10, 1)
+        let cache = ScheduleCache { day, inputs in
+            var prayers = fixture(day: day, inputs: inputs)!.prayers
+            if day == tomorrow { prayers[4] = .init(name: .isha, time: date(2026, 10, 2, 0, 25)) }
+            if day == date(2026, 10, 2) { prayers[0] = .init(name: .fajr, time: date(2026, 10, 2, 1, 5)) }
+            return DaySchedule(day: day, prayers: prayers)
+        }
+        let raw = try XCTUnwrap(cache.snapshot(at: start, inputs: base).tomorrow?.prayers.last)
+        var offsets = PrayerOffsets(); offsets.fajr = -30; offsets.isha = 30
+        let input = ScheduleInputs(point: base.point, timeZone: base.timeZone, method: base.method, asr: base.asr, offsets: offsets)
+        let initial = cache.snapshot(at: start, inputs: input)
+        XCTAssertTrue(initial.today!.offsetWarnings.isEmpty)
+        let final = try XCTUnwrap(initial.tomorrow)
+        XCTAssertEqual(final.prayers.last, raw)
+        XCTAssertFalse(final.offsetWarnings.isEmpty)
+        XCTAssertEqual(cache.snapshot(at: tomorrow, inputs: input).today, final)
+        XCTAssertLessThan(raw.time, cache.snapshot(at: tomorrow, inputs: input).tomorrow!.prayers[0].time)
     }
 
     func testClockOnlySchedulesBoundaryAndCountdownSchedulesMinuteOrBoundary() {
