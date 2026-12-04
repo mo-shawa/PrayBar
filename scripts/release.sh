@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# != 2 || ! $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ! $2 =~ ^[1-9][0-9]*$ ]]; then
-  echo 'Usage: scripts/release.sh VERSION BUILD_NUMBER (for example: 1.0.1 2)' >&2
+  echo 'Usage: scripts/release.sh VERSION BUILD_NUMBER (for example: 1.0.2 4)' >&2
   exit 2
 fi
 version=$1

@@ -5,9 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Rehearsal version (for example 1.0.1); never publishes a release'
+        description: 'Rehearsal version (for example 1.0.2); never publishes a release'
         required: true
-        default: '1.0.1'
+        default: '1.0.2'
         type: string
 permissions:
   contents: read
