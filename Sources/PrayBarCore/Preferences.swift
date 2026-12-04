@@ -5,7 +5,7 @@ public enum LocationMode: String, Codable, CaseIterable { case automatic, manual
 public enum DisplayMode: String, Codable, CaseIterable { case clock, countdown }
 public enum AsrConvention: String, Codable, CaseIterable { case standard, hanafi }
 
-public struct GeoPoint: Codable, Equatable {
+public struct GeoPoint: Codable, Equatable, Sendable {
     public var latitude: Double
     public var longitude: Double
     public init(latitude: Double, longitude: Double) {
@@ -16,6 +16,13 @@ public struct GeoPoint: Codable, Equatable {
         latitude.isFinite && longitude.isFinite && (-90...90).contains(latitude) && (-180...180).contains(longitude)
     }
     var adhan: Coordinates { Coordinates(latitude: latitude, longitude: longitude) }
+    // Great-circle distance in metres.
+    public func distance(to other: GeoPoint) -> Double {
+        let toRadians = Double.pi / 180
+        let dLat = (other.latitude - latitude) * toRadians, dLon = (other.longitude - longitude) * toRadians
+        let a = sin(dLat / 2) * sin(dLat / 2) + cos(latitude * toRadians) * cos(other.latitude * toRadians) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * 6_371_000 * asin(min(1, sqrt(a)))
+    }
 }
 
 public struct Preferences: Codable, Equatable {
@@ -27,11 +34,12 @@ public struct Preferences: Codable, Equatable {
     public var asr: AsrConvention = .standard
     public var displayMode: DisplayMode = .countdown
     public var notifications = NotificationPreferences()
+    public private(set) var mosques: [MosqueAdjustments] = []
     public init() {}
 
     // New preferences must not invalidate a user's existing v1 configuration.
     private enum CodingKeys: String, CodingKey {
-        case locationMode, manualPoint, manualTimeZone, locationLabel, method, asr, displayMode, notifications
+        case locationMode, manualPoint, manualTimeZone, locationLabel, method, asr, displayMode, notifications, mosques
     }
     public init(from decoder: Decoder) throws {
         self.init()
@@ -44,6 +52,7 @@ public struct Preferences: Codable, Equatable {
         asr = try values.decode(AsrConvention.self, forKey: .asr)
         displayMode = try values.decode(DisplayMode.self, forKey: .displayMode)
         notifications = try values.decodeIfPresent(NotificationPreferences.self, forKey: .notifications) ?? NotificationPreferences()
+        mosques = try values.decodeIfPresent([MosqueAdjustments].self, forKey: .mosques) ?? []
     }
 
     public var validationError: String? {
@@ -65,10 +74,27 @@ public struct Preferences: Codable, Equatable {
     }
 
     public func inputs(cache: LocationFix?, systemTimeZone: TimeZone) -> ScheduleInputs? {
-        guard validationError == nil,
-              let point = locationMode == .manual ? manualPoint : cache?.point,
-              point.isValid, let zone = activeTimeZone(system: systemTimeZone) else { return nil }
-        return ScheduleInputs(point: point, timeZone: zone, method: method, asr: asr)
+        guard validationError == nil, let zone = activeTimeZone(system: systemTimeZone) else { return nil }
+        let point = locationMode == .manual ? manualPoint : (cache?.isUsable(in: zone) == true ? cache?.point : nil)
+        guard let point, point.isValid else { return nil }
+        let place = PrayerPlace(point: point, zone: zone.identifier)
+        let offsets = mosqueIndex(at: place).map { mosques[$0].offsets } ?? PrayerOffsets()
+        return ScheduleInputs(point: point, timeZone: zone, method: method, asr: asr, offsets: offsets)
+    }
+
+    private func mosqueIndex(at place: PrayerPlace) -> Int? {
+        mosques.indices.filter { mosques[$0].place.contains(place) }.min {
+            mosques[$0].place.point.distance(to: place.point) < mosques[$1].place.point.distance(to: place.point)
+        }
+    }
+
+    mutating func setOffsets(_ offsets: PrayerOffsets, at place: PrayerPlace) {
+        if let index = mosqueIndex(at: place) {
+            if offsets.isZero { mosques.remove(at: index) }
+            else { mosques[index].offsets = offsets }
+        } else if !offsets.isZero {
+            mosques.append(MosqueAdjustments(place: place, offsets: offsets))
+        }
     }
 }
 
@@ -91,7 +117,27 @@ public final class PreferenceStore {
     }
     public var shouldOfferSettings: Bool { defaults.bool(forKey: "offerSettingsAfterFix.v1") }
     public func didOfferSettings() { defaults.set(false, forKey: "offerSettingsAfterFix.v1") }
-    public func save(_ preferences: Preferences) { save(preferences, key: "preferences.v1") }
+    private let lastEnabledKey = "lastEnabledNotifications.v1"
+
+    /// A master toggle restores the user's start/advance selection, including after relaunch.
+    public func toggleNotifications(in options: inout NotificationPreferences) {
+        if options.isEnabled {
+            save(options, key: lastEnabledKey)
+            options.atPrayer = false
+            options.beforePrayer = false
+        } else {
+            let saved = load(NotificationPreferences.self, key: lastEnabledKey) ?? NotificationPreferences()
+            options.atPrayer = saved.atPrayer || !saved.isEnabled
+            options.beforePrayer = saved.beforePrayer
+        }
+    }
+    public func save(_ preferences: Preferences) {
+        // A Settings save may disable alerts that were last enabled on an older release.
+        if !preferences.notifications.isEnabled, let previous = loadPreferences()?.notifications, previous.isEnabled {
+            save(previous, key: lastEnabledKey)
+        }
+        save(preferences, key: "preferences.v1")
+    }
     public func save(_ fix: LocationFix) { save(fix, key: "location.v1") }
     private func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
         guard let data = defaults.data(forKey: key) else { return nil }

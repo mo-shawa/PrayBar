@@ -1,108 +1,286 @@
-import AppKit
+import Foundation
 import UserNotifications
 import PrayBarCore
 
-// macOS owns delivery. No notification timer or wakeup loop in the app.
+// The tests exercise this same reconciliation loop against an in-memory notification center.
+@MainActor
+protocol PrayerNotificationCenter {
+    func pending() async -> [UNNotificationRequest]
+    func delivered() async -> [UNNotificationRequest]
+    func authorization() async -> UNAuthorizationStatus
+    func askPermission() async throws
+    func add(_ request: UNNotificationRequest) async throws
+    func remove(_ identifiers: [String])
+}
+extension UNUserNotificationCenter: PrayerNotificationCenter {
+    func pending() async -> [UNNotificationRequest] { await pendingNotificationRequests() }
+    func delivered() async -> [UNNotificationRequest] { await deliveredNotifications().map(\.request) }
+    func authorization() async -> UNAuthorizationStatus { await notificationSettings().authorizationStatus }
+    func askPermission() async throws { _ = try await requestAuthorization(options: [.alert, .sound]) }
+    func remove(_ identifiers: [String]) { removePendingNotificationRequests(withIdentifiers: identifiers) }
+}
+
 @MainActor
 final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
-    private let center = UNUserNotificationCenter.current()
-    private var work: Task<Void, Never>?
-    private var authorizationCheck: Task<Void, Never>?
-    private var authorizationStatus: UNAuthorizationStatus?
-    private var retryScheduling = false
-    private let formatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
-    private(set) var status = "Notifications off."
+    private let center: PrayerNotificationCenter
+    private let defaults: UserDefaults
+    private let now: () -> Date
+    private let retry: UpdateScheduler
+    private var foregroundDates: [String: Date] = [:]
+    private var legacySlots: [String: String] = [:]
+    private var foregroundPlace: PrayerPlace?
+    private var keepLegacy = false
+    private var options = NotificationPreferences()
+    private(set) var work: Task<Void, Never>?
+    private var submitting: Task<Void, Never>?
+    private var permissionPrompt: Task<Void, Error>?
+    private var waitingForPermission = false
+    private var quitReply: (() -> Void)?
+    private var permissionRequested = false
+    private(set) var authorizationStatus: UNAuthorizationStatus?
+    private let ledgerKey = "reminderDeadlines.v1"
+    // Retain elapsed deadlines across relaunch, even after a banner was dismissed.
+    private var deadlines: [String: Date]
+    var statusChanged: (() -> Void)?
+    private(set) var status = "Checking notifications…" {
+        didSet { if oldValue != status { statusChanged?() } }
+    }
 
-    override init() { super.init(); center.delegate = self }
+    convenience override init() {
+        let center = UNUserNotificationCenter.current()
+        self.init(center: center, defaults: .standard, now: Date.init)
+        center.delegate = self
+    }
 
-    func update(snapshot: ScheduleSnapshot?, preferences: NotificationPreferences, timeZone: TimeZone?, requestPermission: Bool) {
-        authorizationCheck?.cancel()
-        authorizationCheck = nil
-        let previous = work
-        previous?.cancel()
-        // Cancel obsolete times immediately. Serialize additions so an in-flight
-        // old add cannot repopulate the queue after the new plan clears it.
-        center.removeAllPendingNotificationRequests()
+    init(center: PrayerNotificationCenter, defaults: UserDefaults, retry: UpdateScheduler = UpdateScheduler(), now: @escaping () -> Date) {
+        self.retry = retry
+        self.center = center
+        self.defaults = defaults
+        self.now = now
+        deadlines = defaults.dictionary(forKey: ledgerKey) as? [String: Date] ?? [:]
+        super.init()
+    }
+
+    private func persist(_ values: [String: Date]) {
+        guard values != deadlines else { return }
+        deadlines = values
+        defaults.set(values, forKey: ledgerKey)
+    }
+
+    @discardableResult
+    func update(snapshot: ScheduleSnapshot?, preferences: NotificationPreferences, place: PrayerPlace?,
+                preserveLegacy: Bool = false, requestPermission: Bool) -> Task<Void, Never> {
+        let window = PrayerNotifications.plan(snapshot: snapshot, preferences: preferences, now: .distantPast)
+        let instant = now()
+        let events = window.filter { $0.date > instant }
+        // Publish the whole new window at once. A due foreground notification can
+        // arrive while macOS is applying the changes to its pending requests.
+        foregroundDates = Dictionary(uniqueKeysWithValues: window.map { ($0.identifier, $0.date) })
+        legacySlots = Dictionary(uniqueKeysWithValues: window.map { ($0.legacyIdentifier, $0.identifier) })
+        foregroundPlace = place
+        keepLegacy = preserveLegacy
+        options = preferences
+        permissionRequested = preferences.isEnabled && (permissionRequested || requestPermission)
+        retry.cancel()
+        status = preferences.isEnabled ? "Updating reminders…" : "Notifications off."
+        waitingForPermission = false
+        let previousSubmission = submitting
+        work?.cancel()
         work = Task { [weak self] in
-            await previous?.value
+            // An add already inside macOS must finish before the following reconciliation.
+            await previousSubmission?.value
             guard let self, !Task.isCancelled else { return }
-            self.center.removeAllPendingNotificationRequests()
-            self.retryScheduling = false
-            guard preferences.isEnabled else {
-                self.authorizationStatus = nil
-                self.status = "Notifications off."
-                return
+            defer {
+                if !Task.isCancelled {
+                    self.work = nil
+                    self.finishQuitIfRequested()
+                }
             }
-            var settings = await self.center.notificationSettings()
-            guard !Task.isCancelled else { return }
             do {
-                if settings.authorizationStatus == .notDetermined, requestPermission {
-                    _ = try await self.center.requestAuthorization(options: [.alert, .sound])
-                    settings = await self.center.notificationSettings()
-                }
-                guard !Task.isCancelled else { return }
-                self.authorizationStatus = settings.authorizationStatus
-                guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else {
-                    self.status = "Allow PrayBar in System Settings → Notifications."
-                    return
-                }
-                guard let timeZone else { self.status = "Notifications need a valid location and timetable."; return }
-                self.formatter.timeZone = timeZone
-                // Use current time after any permission dialog; never schedule
-                // reminders which elapsed while the user was deciding.
-                let events = PrayerNotifications.plan(snapshot: snapshot, preferences: preferences, now: Date())
-                for event in events {
-                    guard !Task.isCancelled else { return }
-                    let content = UNMutableNotificationContent()
-                    let name = event.prayer.name.rawValue
-                    let unit = event.reminderMinutes == 1 ? "minute" : "minutes"
-                    content.title = event.kind == .prayer ? "Time for \(name)" : "\(name) in \(event.reminderMinutes) \(unit)"
-                    content.body = "\(name) begins at \(self.formatter.string(from: event.prayer.time)) (\(timeZone.identifier))."
-                    content.sound = .default
-                    var calendar = Calendar(identifier: .gregorian)
-                    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-                    var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: event.date)
-                    components.calendar = calendar
-                    components.timeZone = calendar.timeZone
-                    let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-                    try await self.center.add(UNNotificationRequest(identifier: event.identifier, content: content, trigger: trigger))
-                }
-                guard !Task.isCancelled else { return }
-                self.status = events.isEmpty ? "Notifications need an available timetable." : "Notifications enabled."
+                try await self.reconcile(events: events, place: place, options: preferences, preserveLegacy: preserveLegacy)
             } catch {
                 guard !Task.isCancelled else { return }
-                // A partial plan must not masquerade as a fully scheduled one.
-                self.center.removeAllPendingNotificationRequests()
-                self.retryScheduling = true
-                self.status = "Could not schedule notifications: \(error.localizedDescription)"
+                self.status = "Some reminders could not be scheduled. PrayBar will retry in a minute."
+                self.retry.schedule(at: self.now().addingTimeInterval(60)) { [weak self] in
+                    self?.update(snapshot: snapshot, preferences: preferences, place: place, preserveLegacy: preserveLegacy, requestPermission: false)
+                }
             }
         }
+        return work!
     }
 
-    // Activation can reveal a permission change, but does not invalidate the
-    // timetable. Read authorization once; leave unchanged system requests alone.
+    private func reconcile(events: [PrayerNotification], place: PrayerPlace?, options: NotificationPreferences,
+                           preserveLegacy: Bool) async throws {
+        let pending = await center.pending()
+        try Task.checkCancellation()
+        let instant = now()
+        var ledger = deadlines.filter { $0.value > instant.addingTimeInterval(-4 * 86_400) }
+        let wanted = Set(events.map(\.identifier))
+        var existing: [String: UNNotificationRequest] = [:]
+        var obsolete: [String] = []
+        for request in pending {
+            let key = slot(of: request)
+            let owner = Self.place(of: request)
+            let samePlace = place.map { here in owner.map { $0.contains(here) } ?? true } ?? false
+            let kindEnabled = key.hasPrefix("PrayBar.prayer.") ? options.atPrayer : options.beforePrayer
+            let due = Self.date(of: request)
+            let dueHere = due.map { $0 <= instant && foregroundDates[key] == $0 } == true
+            if samePlace && kindEnabled && (wanted.contains(key) || dueHere) {
+                // A v1 request and a current request can describe the same prayer.
+                // Keep the stable identifier if both are pending, including at the deadline.
+                if let other = existing[key] {
+                    let replace = request.identifier == key
+                    obsolete.append(replace ? other.identifier : request.identifier)
+                    if replace { existing[key] = request }
+                } else { existing[key] = request }
+            } else if !(preserveLegacy && owner == nil && kindEnabled) {
+                obsolete.append(request.identifier)
+                if let deadline = ledger[key], deadline > instant { ledger[key] = nil }
+            }
+        }
+        if !obsolete.isEmpty { center.remove(obsolete) }
+        persist(ledger)
+        guard options.isEnabled else { authorizationStatus = nil; status = "Notifications off."; return }
+
+        var authorization = await center.authorization()
+        try Task.checkCancellation()
+        if authorization == .notDetermined, permissionRequested {
+            // macOS owns the open permission dialog. New timetables can withdraw old
+            // requests immediately, and share its eventual result when still enabled.
+            if permissionPrompt == nil {
+                permissionPrompt = Task { [center] in
+                    defer { permissionPrompt = nil }
+                    try await center.askPermission()
+                }
+            }
+            waitingForPermission = true
+            finishQuitIfRequested()
+            defer { if !Task.isCancelled { waitingForPermission = false } }
+            try await permissionPrompt?.value
+            try Task.checkCancellation()
+            authorization = await center.authorization()
+            try Task.checkCancellation()
+        }
+        permissionRequested = false
+        authorizationStatus = authorization
+        guard authorization == .authorized || authorization == .provisional else {
+            status = authorization == .notDetermined ? "Choose Save in Settings to allow notifications." : "Allow PrayBar in System Settings → Notifications."
+            return
+        }
+        guard let place, let zone = TimeZone(identifier: place.zone) else {
+            status = preserveLegacy ? "Keeping previously scheduled reminders while checking your location." : "Reminders are waiting for your location. Check the location details above."
+            return
+        }
+
+        let delivered = await center.delivered()
+        try Task.checkCancellation()
+        let deliveredIDs = Set(delivered.map { $0.content.userInfo["slot"] as? String ?? $0.identifier })
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = zone
+        clock.dateFormat = "HH:mm"
+        var failed: Error?
+        for event in events {
+            try Task.checkCancellation()
+            let currentTime = now()
+            guard event.date > currentTime, !(ledger[event.identifier].map { $0 <= currentTime } ?? false),
+                  !deliveredIDs.contains(event.identifier), !deliveredIDs.contains(event.legacyIdentifier) else { continue }
+            let old = existing[event.identifier]
+            let request = Self.request(for: event, place: place, formatter: clock, identifier: old?.identifier ?? event.identifier)
+            if old.map({ Self.equivalent($0, request) }) != true {
+                // Hold only submitted writes. A superseded read or permission
+                // prompt cannot mutate the system queue after its cancellation check.
+                submitting = work
+                defer { submitting = nil }
+                do { try await center.add(request) }
+                catch { failed = error; continue }
+            }
+            ledger[event.identifier] = event.date
+            persist(ledger)
+        }
+        try Task.checkCancellation()
+        if let failed { throw failed }
+        status = events.isEmpty ? "No upcoming reminders in this timetable. Check the calculation in Settings." : "Notifications enabled."
+    }
+
+    private static func request(for event: PrayerNotification, place: PrayerPlace, formatter: DateFormatter, identifier: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        let name = event.prayer.name.rawValue
+        let unit = event.reminderMinutes == 1 ? "minute" : "minutes"
+        content.title = event.kind == .prayer ? "Time for \(name)" : "\(name) in \(event.reminderMinutes) \(unit)"
+        content.body = "\(name) begins at \(formatter.string(from: event.prayer.time)) (\(place.zone))."
+        content.sound = .default
+        content.userInfo = ["slot": event.identifier, "lat": place.point.latitude, "lon": place.point.longitude, "zone": place.zone]
+        let trigger = UNCalendarNotificationTrigger(dateMatching: event.utcComponents, repeats: false)
+        return UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
+    }
+
+    nonisolated private static func date(of request: UNNotificationRequest) -> Date? {
+        (request.trigger as? UNCalendarNotificationTrigger)?.dateComponents.date
+    }
+
+    private static func equivalent(_ lhs: UNNotificationRequest, _ rhs: UNNotificationRequest) -> Bool {
+        lhs.content.userInfo["slot"] as? String == rhs.content.userInfo["slot"] as? String &&
+            date(of: lhs) == date(of: rhs) && lhs.content.title == rhs.content.title && lhs.content.body == rhs.content.body
+    }
+
+    nonisolated private static func place(of request: UNNotificationRequest) -> PrayerPlace? {
+        let data = request.content.userInfo
+        guard let lat = data["lat"] as? Double, let lon = data["lon"] as? Double, let zone = data["zone"] as? String else { return nil }
+        return PrayerPlace(point: GeoPoint(latitude: lat, longitude: lon), zone: zone)
+    }
+
     func refreshAuthorization(onChange: @escaping () -> Void) {
-        guard authorizationStatus != nil || retryScheduling else { return }
-        authorizationCheck?.cancel()
-        authorizationCheck = Task { [weak self] in
-            guard let self else { return }
-            let settings = await self.center.notificationSettings()
-            guard !Task.isCancelled,
-                  self.retryScheduling || self.authorizationStatus != settings.authorizationStatus else { return }
-            onChange()
+        guard let authorizationStatus else { return }
+        Task { if await center.authorization() != authorizationStatus { onChange() } }
+    }
+
+    func finishBeforeQuit(_ reply: @escaping () -> Void) -> Bool {
+        guard work != nil, !waitingForPermission else { return false }
+        quitReply = reply
+        return true
+    }
+
+    private func finishQuitIfRequested() {
+        let reply = quitReply
+        quitReply = nil
+        reply?()
+    }
+
+    func stop() { work?.cancel(); retry.cancel() }
+
+    private func slot(of request: UNNotificationRequest) -> String {
+        request.content.userInfo["slot"] as? String ?? legacySlots[request.identifier] ?? request.identifier
+    }
+
+    private struct Delivery: Sendable {
+        let identifier: String
+        let slot: String?
+        let owner: PrayerPlace?
+        let date: Date?
+        init(_ request: UNNotificationRequest) {
+            identifier = request.identifier
+            slot = request.content.userInfo["slot"] as? String
+            owner = NotificationController.place(of: request)
+            date = NotificationController.date(of: request)
         }
     }
 
-    func stop() { work?.cancel(); authorizationCheck?.cancel() }
+    func shouldPresent(_ request: UNNotificationRequest) -> Bool { shouldPresent(Delivery(request)) }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                                           withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list, .sound])
+    private func shouldPresent(_ delivery: Delivery) -> Bool {
+        let key = delivery.slot ?? legacySlots[delivery.identifier] ?? delivery.identifier
+        guard let place = foregroundPlace else {
+            let kindEnabled = key.hasPrefix("PrayBar.prayer.") ? options.atPrayer : options.beforePrayer
+            return keepLegacy && delivery.owner == nil && kindEnabled
+        }
+        if let owner = delivery.owner, !owner.contains(place) { return false }
+        guard let date = foregroundDates[key] else { return false }
+        return delivery.date == date
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        let delivery = Delivery(notification.request)
+        return await shouldPresent(delivery) ? [.banner, .list, .sound] : []
     }
 }

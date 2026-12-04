@@ -1,12 +1,13 @@
 import XCTest
 @testable import PrayBarCore
 
+@MainActor
 final class UpdateSchedulerTests: XCTestCase {
     func testCancellationReplacementAndStaleCallbackCannotCreateDuplicates() {
         var timers: [Timer] = []
-        var callbacks: [() -> Void] = []
+        var callbacks: [@MainActor () -> Void] = []
         let scheduler = UpdateScheduler { date, tolerance, callback in
-            let timer = Timer(fire: date, interval: 0, repeats: false) { _ in callback() }
+            let timer = Timer(fire: date, interval: 0, repeats: false) { _ in }
             timer.tolerance = tolerance
             timers.append(timer); callbacks.append(callback)
             return timer
@@ -36,9 +37,9 @@ final class UpdateSchedulerTests: XCTestCase {
 
     func testCallbackCanRescheduleAndOnlyOneTimerSurvives() {
         var timers: [Timer] = []
-        var callbacks: [() -> Void] = []
+        var callbacks: [@MainActor () -> Void] = []
         let scheduler = UpdateScheduler { date, _, callback in
-            let timer = Timer(fire: date, interval: 0, repeats: false) { _ in callback() }
+            let timer = Timer(fire: date, interval: 0, repeats: false) { _ in }
             timers.append(timer); callbacks.append(callback); return timer
         }
         scheduler.schedule(at: Date(timeIntervalSince1970: 100)) {
@@ -55,7 +56,7 @@ final class UpdateSchedulerTests: XCTestCase {
     func testDeinitializationCancelsTimer() {
         var timer: Timer?
         var scheduler: UpdateScheduler? = UpdateScheduler { date, _, callback in
-            let value = Timer(fire: date, interval: 0, repeats: false) { _ in callback() }
+            let value = Timer(fire: date, interval: 0, repeats: false) { _ in }
             timer = value; return value
         }
         scheduler?.schedule(at: Date(timeIntervalSince1970: 100)) {}

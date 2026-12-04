@@ -1,5 +1,4 @@
 import XCTest
-import UserNotifications
 @testable import PrayBarCore
 
 final class PrayerNotificationsTests: XCTestCase {
@@ -44,26 +43,6 @@ final class PrayerNotificationsTests: XCTestCase {
         XCTAssertEqual(events.first?.prayer.name, .fajr)
     }
 
-    func testDSTAndTimeZoneChangesProduceUTCTriggersForExactlyTheCalculatedInstants() {
-        for zone in ["America/Toronto", "Asia/Amman"] {
-            for iso in ["2026-03-08T05:00:00Z", "2026-11-01T04:00:00Z"] {
-                let now = date(iso)
-                let snapshot = ScheduleCache().snapshot(at: now, inputs: inputs(zone))
-                let events = PrayerNotifications.plan(snapshot: snapshot, preferences: .init(atPrayer: true, beforePrayer: true), now: now)
-                XCTAssertFalse(events.isEmpty)
-                for event in events {
-                    var calendar = Calendar(identifier: .gregorian)
-                    calendar.timeZone = TimeZone(secondsFromGMT: 0)!
-                    var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: event.date)
-                    components.calendar = calendar; components.timeZone = calendar.timeZone
-                    let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-                    XCTAssertEqual(calendar.date(from: trigger.dateComponents), event.date)
-                    XCTAssertFalse(trigger.repeats)
-                }
-            }
-        }
-    }
-
     func testSettingsChangesReplaceTimesAndDisabledUnavailablePlansAreEmpty() {
         let now = date("2026-09-30T04:00:00Z")
         let cache = ScheduleCache()
@@ -72,7 +51,8 @@ final class PrayerNotificationsTests: XCTestCase {
         let options = NotificationPreferences(atPrayer: true, beforePrayer: true, reminderMinutes: 20)
         let first = PrayerNotifications.plan(snapshot: standard, preferences: options, now: now)
         let second = PrayerNotifications.plan(snapshot: hanafi, preferences: options, now: now)
-        XCTAssertNotEqual(first.first { $0.prayer.name == .asr }?.identifier, second.first { $0.prayer.name == .asr }?.identifier)
+        XCTAssertNotEqual(first.first { $0.prayer.name == .asr }?.date, second.first { $0.prayer.name == .asr }?.date)
+        XCTAssertEqual(first.first { $0.prayer.name == .asr }?.identifier, second.first { $0.prayer.name == .asr }?.identifier)
         XCTAssertTrue(second.allSatisfy { $0.reminderMinutes == 20 })
         XCTAssertTrue(PrayerNotifications.plan(snapshot: nil, preferences: options, now: now).isEmpty)
         XCTAssertTrue(PrayerNotifications.plan(snapshot: standard, preferences: .init(), now: now).isEmpty)

@@ -1,1 +1,6 @@
-<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='#151515'/><rect x='6' y='9' width='20' height='3' rx='1.5' fill='#F2F1ED'/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" color="#FFF1C9" fill="currentColor">
+  <path fill="#0A6C60" d="M40 8h48c20 0 32 12 32 32v48c0 20-12 32-32 32H40C20 120 8 108 8 88V40C8 20 20 8 40 8Z"/>
+  <g transform="translate(4 -3)">
+    <path d="M91.32 78.64A31 31 0 1 1 54.33 34.55A29.5 29.5 0 0 0 91.32 78.64Z"/>
+  </g>
+</svg>
