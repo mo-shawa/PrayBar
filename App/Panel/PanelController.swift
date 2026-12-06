@@ -48,6 +48,22 @@ final class TimetablePanel: NSPanel {
     }
 }
 
+/// The window's clear backdrop around the panel. Clicks reach it only in the margin.
+private final class PanelMargin: PanelPart {
+    var onClick: (() -> Void)?
+    override func mouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if bounds.inset(by: PanelController.margin).contains(point) { super.mouseDown(with: event) } else { onClick?() }
+    }
+}
+
+private extension NSRect {
+    /// Shrinks a flipped view's bounds by edge insets.
+    func inset(by m: NSEdgeInsets) -> NSRect {
+        .init(x: minX + m.left, y: minY + m.top, width: width - m.left - m.right, height: height - m.top - m.bottom)
+    }
+}
+
 private final class OpaqueSurface: PanelPart {
     override func draw(_ dirtyRect: NSRect) {
         PanelColor.adaptive(.init(white: 0.92, alpha: 1), .init(white: 0.16, alpha: 1)).setFill()
@@ -59,9 +75,16 @@ private final class OpaqueSurface: PanelPart {
 final class PanelController {
     let view = PanelView()
     let window: TimetablePanel
-    private let root = PanelPart(frame: .init(origin: .zero, size: PanelView.size))
+    /// Clear room around the glass for its own shadow; none at the top, which sits against the menu bar.
+    /// The window draws no shadow of its own: a key window's system shadow adds a square-cornered
+    /// outline that doesn't follow the glass.
+    static let margin = NSEdgeInsets(top: 0, left: 28, bottom: 36, right: 28)
+    private static let windowSize = NSSize(width: PanelView.size.width + margin.left + margin.right,
+                                           height: PanelView.size.height + margin.top + margin.bottom)
+    private static let surfaceRect = NSRect(origin: .init(x: margin.left, y: margin.top), size: PanelView.size)
+    private let root = PanelMargin(frame: .init(origin: .zero, size: windowSize))
     private var surface: NSView?
-    private let solid = OpaqueSurface(frame: .init(origin: .zero, size: PanelView.size))
+    private let solid = OpaqueSurface(frame: surfaceRect)
     private(set) var monitors: [Any] = []
     private(set) var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private weak var button: NSStatusBarButton?
@@ -71,9 +94,16 @@ final class PanelController {
 
     init(button: NSStatusBarButton?) {
         self.button = button
-        let rect = NSRect(origin: .zero, size: PanelView.size)
+        let rect = NSRect(origin: .zero, size: Self.windowSize)
         window = TimetablePanel(contentRect: rect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         window.ignoresMouseEvents = true
+        view.setFrameOrigin(Self.surfaceRect.origin)
+        // Reduce Transparency swaps the glass, and its shadow, for this opaque surface.
+        let shade = NSShadow()
+        shade.shadowColor = .black.withAlphaComponent(0.22)
+        shade.shadowBlurRadius = 14
+        shade.shadowOffset = .init(width: 0, height: -5)
+        solid.shadow = shade
         root.addSubview(solid)
         root.addSubview(view)
         window.isFloatingPanel = true
@@ -81,7 +111,7 @@ final class PanelController {
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .transient]
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.hasShadow = true
+        window.hasShadow = false
         window.isMovable = false
         window.hidesOnDeactivate = false
         window.isReleasedWhenClosed = false
@@ -93,6 +123,7 @@ final class PanelController {
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
         }
         window.dismiss = { [weak self] in self?.close() }
+        root.onClick = { [weak self] in self?.close() }
         window.command = { [weak self] key in
             switch key {
             case ",": self?.view.settings.invoke?()
@@ -103,6 +134,13 @@ final class PanelController {
         }
     }
 
+    /// The window around a panel at `surface`, including the clear shadow margin.
+    static func windowFrame(around surface: NSRect) -> NSRect {
+        .init(x: surface.minX - margin.left, y: surface.minY - margin.bottom,
+              width: surface.width + margin.left + margin.right, height: surface.height + margin.top + margin.bottom)
+    }
+
+    /// Where the panel itself (the glass) sits.
     static func frame(center: CGFloat, visible: NSRect) -> NSRect {
         .init(x: min(max(center - PanelView.size.width / 2, visible.minX + 8), visible.maxX - PanelView.size.width - 8),
               y: visible.maxY - 1 - PanelView.size.height, width: PanelView.size.width, height: PanelView.size.height)
@@ -128,7 +166,7 @@ final class PanelController {
         window.contentView = root
         refreshMaterial()
         view.show(state)
-        window.setFrame(Self.frame(center: center, visible: screen.visibleFrame), display: false)
+        window.setFrame(Self.windowFrame(around: Self.frame(center: center, visible: screen.visibleFrame)), display: false)
         window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(window)
@@ -163,7 +201,7 @@ final class PanelController {
     }
 
     private func makeSurface() -> NSView {
-        let rect = root.bounds
+        let rect = Self.surfaceRect
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView(frame: rect)
             glass.style = .regular

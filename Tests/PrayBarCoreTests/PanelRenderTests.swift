@@ -19,7 +19,7 @@ final class PanelRenderTests: XCTestCase {
             if let directory {
                 panel.open(PanelFixture.normal.state())
                 if let retina = NSScreen.screens.max(by: { $0.backingScaleFactor < $1.backingScaleFactor }) {
-                    panel.window.setFrame(PanelController.frame(center: retina.visibleFrame.midX, visible: retina.visibleFrame), display: true)
+                    panel.window.setFrame(PanelController.windowFrame(around: PanelController.frame(center: retina.visibleFrame.midX, visible: retina.visibleFrame)), display: true)
                 }
                 let frame = panel.window.frame
                 backdrop.level = NSWindow.Level(rawValue: panel.window.level.rawValue - 1)
@@ -150,7 +150,7 @@ final class PanelRenderTests: XCTestCase {
                 XCTAssertNil(panel.window.contentView)
                 XCTAssertNil(panel.view.window)
                 panel.open(PanelFixture.normal.state(), mouse: NSPoint(x: x, y: screen.frame.maxY - 1))
-                let expected = PanelController.frame(center: x, visible: screen.visibleFrame)
+                let expected = PanelController.windowFrame(around: PanelController.frame(center: x, visible: screen.visibleFrame))
                 XCTAssertEqual(panel.window.frame, expected)
                 placements.append("\(screen.localizedName) at \(screen.backingScaleFactor)×, pointer x=\(x), window \(panel.window.frame)")
             }
