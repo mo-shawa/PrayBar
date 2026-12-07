@@ -36,7 +36,7 @@ The sampler isn't part of the app. It reads PrayBar's process counters every fiv
 
 ## Releasing
 
-Pushes and pull requests to `main` run the tests and build the app. To publish a release, push the next unused version tag from a tested commit on `main`:
+There are no GitHub checks: run `swift test -c release` before committing (AGENTS.md explains why). To publish a release, push the next unused version tag from a tested commit on `main`:
 
 ```sh
 git tag v1.0.2
@@ -47,4 +47,4 @@ The tag sets the app's version. The release workflow signs and notarizes the app
 
 The workflow uses a `release` environment, limited to `main` and `v*` tags, with these secrets: `SIGNING_CERTIFICATE_P12` (the password-protected Developer ID certificate, base64-encoded), `SIGNING_CERTIFICATE_PASSWORD`, `APPLE_ID` and `NOTARIZATION_PASSWORD`. Its variables are `APPLE_TEAM_ID` and `SIGNING_IDENTITY`. Pull request checks never get the signing secrets.
 
-To release from your own Mac instead, store notarization credentials with `xcrun notarytool store-credentials PrayBarNotary`, run the tests, then run `scripts/release.sh VERSION BUILD_NUMBER` with `SIGNING_IDENTITY` and `APPLE_TEAM_ID` set. The verified DMG goes to `build/distribution/`, and the script won't overwrite an existing one. If notarization takes longer than the script's 45-minute wait, check the saved submission ID before running it again.
+The Release workflow needs GitHub's `xcode-27` machine, which wasn't picking up jobs in December 2026. If a tagged run isn't picked up within 15 minutes, release from your own Mac instead. To release from your own Mac, store notarization credentials with `xcrun notarytool store-credentials PrayBarNotary`, run the tests, then run `scripts/release.sh VERSION BUILD_NUMBER` with `SIGNING_IDENTITY` and `APPLE_TEAM_ID` set. The verified DMG goes to `build/distribution/`, and the script won't overwrite an existing one. If notarization takes longer than the script's 45-minute wait, check the saved submission ID before running it again.

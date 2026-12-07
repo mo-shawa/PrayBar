@@ -1,3 +1,5 @@
+# Needs Xcode 27 (macOS 27 SDK). In Dec 2026 GitHub's xcode-27 machine never picked up jobs;
+# if this run isn't picked up within 15 minutes, release from a Mac with scripts/release.sh. See AGENTS.md.
 name: Release
 on:
   push:
