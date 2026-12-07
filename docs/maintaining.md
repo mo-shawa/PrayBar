@@ -1,0 +1,50 @@
+# Building, measuring and releasing PrayBar
+
+Notes for working on PrayBar itself. For what the app does, see the [README](../README.md).
+
+## Building
+
+Use Xcode 16 or later (Swift 6). Open `PrayBar.xcodeproj` and run the **PrayBar** scheme on **My Mac**, or from the command line:
+
+```sh
+swift test -c release --force-resolved-versions
+xcodebuild -project PrayBar.xcodeproj -scheme PrayBar \
+  -configuration Release -derivedDataPath build \
+  -clonedSourcePackagesDirPath .build/xcode-packages \
+  -onlyUsePackageVersionsFromResolvedFile build
+open build/Build/Products/Release/PrayBar.app
+```
+
+Local builds are ad-hoc signed, so you don't need a paid developer account. macOS may ask for location permission again after a rebuild. Quit any installed copy before running your own.
+
+Adhan is pinned to 1.5.0 in both package lockfiles. The XCTest suite covers prayer transitions, both sides of the date line, DST, high latitudes, mosque edits across all selectable methods, location recovery and the notification requests the app submits. Integration tests use isolated preferences and an in-memory notification center.
+
+AppKit owns the menu bar item, timetable panel and details menu. The SwiftUI Settings window exists while open. A one-shot timer updates the countdown at minute boundaries or the clock display at prayer changes and midnight. A location expiry can bring the next update forward. Location checks time out after 30 seconds. One-shot timers handle retries. The display timer sleeps with the screen and still wakes for a day rollover or a location refresh while the Mac is awake.
+
+## Measuring CPU and memory
+
+The published numbers and method are at [praybar.com/performance](https://praybar.com/performance/). To measure it yourself, leave PrayBar running with its menu closed, then:
+
+```sh
+mkdir -p build
+xcrun clang -O2 scripts/profile-idle.c -o build/profile-idle
+build/profile-idle $(pgrep -x PrayBar) 300 > run.csv
+python3 scripts/summarize-idle.py run.csv
+```
+
+The sampler isn't part of the app. It reads PrayBar's process counters every five seconds and reports CPU, memory, wakeups and disk I/O.
+
+## Releasing
+
+Pushes and pull requests to `main` run the tests and build the app. To publish a release, push the next unused version tag from a tested commit on `main`:
+
+```sh
+git tag v1.0.2
+git push origin v1.0.2
+```
+
+The tag sets the app's version. The release workflow signs and notarizes the app, checks it with Gatekeeper, builds the DMG and its checksum, and publishes the GitHub release. praybar.com always links to the latest `PrayBar.dmg`. Running the **Release** workflow by hand on `main` does a dry run without publishing, and published releases are never overwritten. A retry can replace assets on an unpublished draft.
+
+The workflow uses a `release` environment, limited to `main` and `v*` tags, with these secrets: `SIGNING_CERTIFICATE_P12` (the password-protected Developer ID certificate, base64-encoded), `SIGNING_CERTIFICATE_PASSWORD`, `APPLE_ID` and `NOTARIZATION_PASSWORD`. Its variables are `APPLE_TEAM_ID` and `SIGNING_IDENTITY`. Pull request checks never get the signing secrets.
+
+To release from your own Mac instead, store notarization credentials with `xcrun notarytool store-credentials PrayBarNotary`, run the tests, then run `scripts/release.sh VERSION BUILD_NUMBER` with `SIGNING_IDENTITY` and `APPLE_TEAM_ID` set. The verified DMG goes to `build/distribution/`, and the script won't overwrite an existing one. If notarization takes longer than the script's 45-minute wait, check the saved submission ID before running it again.
