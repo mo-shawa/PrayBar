@@ -1,0 +1,810 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
+// swift-module-flags: -target x86_64-apple-macos13.0 -enable-objc-interop -enable-library-evolution -static -language-mode 6 -O -module-name BarKit
+// swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.4.2
+import AppKit
+import Carbon
+import CoreGraphics
+import Carbon.HIToolbox
+import QuartzCore
+import ServiceManagement
+import Swift
+import _Concurrency
+import _StringProcessing
+import _SwiftConcurrencyShims
+import os
+public enum BarBehavior {
+  public static let reopenGuard: Swift::Double
+  public static func ignoresReopen(now: Swift::Double, lastAutomaticClose: Swift::Double) -> Swift::Bool
+}
+public struct BarInsets : Swift::Equatable, Swift::Sendable {
+  public var top: CoreFoundation::CGFloat
+  public var left: CoreFoundation::CGFloat
+  public var bottom: CoreFoundation::CGFloat
+  public var right: CoreFoundation::CGFloat
+  public init(top: CoreFoundation::CGFloat, left: CoreFoundation::CGFloat, bottom: CoreFoundation::CGFloat, right: CoreFoundation::CGFloat)
+  public static func == (a: BarKit::BarInsets, b: BarKit::BarInsets) -> Swift::Bool
+}
+public enum BarMetrics {
+  public static let surfaceWidth: CoreFoundation::CGFloat
+  public static let cornerRadius: CoreFoundation::CGFloat
+  public static let padding: CoreFoundation::CGFloat
+  public static let contentWidth: CoreFoundation::CGFloat
+  public static let inset: CoreFoundation::CGFloat
+  public static let pillRadius: CoreFoundation::CGFloat
+  public static let anchorGap: CoreFoundation::CGFloat
+  public static let screenMargin: CoreFoundation::CGFloat
+  public static let shadowInsets: BarKit::BarInsets
+  public static let rowHeight: CoreFoundation::CGFloat
+  public static let iconSize: CoreFoundation::CGFloat
+  public static let iconGap: CoreFoundation::CGFloat
+  public static let titleInsetWithIcon: CoreFoundation::CGFloat
+  public static let dividerHeight: CoreFoundation::CGFloat
+  public static let sectionTitleHeight: CoreFoundation::CGFloat
+  public static let footerHintMinHeight: CoreFoundation::CGFloat
+  public static let updateProgressWidth: CoreFoundation::CGFloat
+  public static let titleSize: CoreFoundation::CGFloat
+  public static let valueSize: CoreFoundation::CGFloat
+  public static let footnoteSize: CoreFoundation::CGFloat
+  public static let symbolSize: CoreFoundation::CGFloat
+  public static let labelHeight: CoreFoundation::CGFloat
+  public static let textMinimumWidth: CoreFoundation::CGFloat
+  public static let dividerOpacity: CoreFoundation::CGFloat
+  public static let hoverOpacity: CoreFoundation::CGFloat
+  public static let pressedOpacity: CoreFoundation::CGFloat
+  public static let groupOpacity: CoreFoundation::CGFloat
+  public static let controlOpacity: CoreFoundation::CGFloat
+  public static let listVisibleRows: CoreFoundation::CGFloat
+  public static let listMaxHeight: CoreFoundation::CGFloat
+  public static let listEmptyHeight: CoreFoundation::CGFloat
+  public static let searchRowHeight: CoreFoundation::CGFloat
+  public static let fieldInset: CoreFoundation::CGFloat
+  public static let stepperHeight: CoreFoundation::CGFloat
+  public static let stepperButtonWidth: CoreFoundation::CGFloat
+  public static let stepperValueWidth: CoreFoundation::CGFloat
+  public static let controlSymbolSize: CoreFoundation::CGFloat
+  public static let sliderHeight: CoreFoundation::CGFloat
+  public static let sliderKeyStep: Swift::Double
+  public static let groupGap: CoreFoundation::CGFloat
+  public static let groupTrailingGap: CoreFoundation::CGFloat
+  public static let disclosureTurn: CoreFoundation::CGFloat
+  public static let thumbnailHeight: CoreFoundation::CGFloat
+  public static let thumbnailRadius: CoreFoundation::CGFloat
+  public static let thumbnailCaptionHeight: CoreFoundation::CGFloat
+  public static let scrimOpacity: CoreFoundation::CGFloat
+  public static let keycapHeight: CoreFoundation::CGFloat
+  public static let keycapRadius: CoreFoundation::CGFloat
+  public static let keycapPadding: CoreFoundation::CGFloat
+  public static let keycapSpacing: CoreFoundation::CGFloat
+  public static let keycapAccessorySize: CoreFoundation::CGFloat
+  public static let keycapSymbolSize: CoreFoundation::CGFloat
+  public static let keycapOpacity: CoreFoundation::CGFloat
+  public static let keycapTintOpacity: CoreFoundation::CGFloat
+}
+public struct BarMotion : Swift::Equatable, Swift::Sendable {
+  public enum Timing : Swift::Equatable, Swift::Sendable {
+    case linear, easeIn, easeOut, easeInEaseOut
+    public static func == (a: BarKit::BarMotion.BarKit::Timing, b: BarKit::BarMotion.BarKit::Timing) -> Swift::Bool
+    public func hash(into hasher: inout Swift::Hasher)
+    public var hashValue: Swift::Int {
+      get
+    }
+  }
+  public struct Curve : Swift::Equatable, Swift::Sendable {
+    public let duration: Swift::Double
+    public let timing: BarKit::BarMotion.BarKit::Timing
+    public var isInstant: Swift::Bool {
+      get
+    }
+    public static func == (a: BarKit::BarMotion.BarKit::Curve, b: BarKit::BarMotion.BarKit::Curve) -> Swift::Bool
+  }
+  public let open: BarKit::BarMotion.BarKit::Curve
+  public let close: BarKit::BarMotion.BarKit::Curve
+  public let resize: BarKit::BarMotion.BarKit::Curve
+  public let openTravel: Swift::Double
+  public static let standard: BarKit::BarMotion
+  public func resolved(reduceMotion: Swift::Bool) -> BarKit::BarMotion
+  public static func == (a: BarKit::BarMotion, b: BarKit::BarMotion) -> Swift::Bool
+}
+public struct BarScreen : Swift::Equatable, Swift::Sendable {
+  public var frame: CoreFoundation::CGRect
+  public var visible: CoreFoundation::CGRect
+  public init(frame: CoreFoundation::CGRect, visible: CoreFoundation::CGRect)
+  public static func == (a: BarKit::BarScreen, b: BarKit::BarScreen) -> Swift::Bool
+}
+public struct BarAnchor : Swift::Equatable, Swift::Sendable {
+  public var screenIndex: Swift::Int
+  public var screen: BarKit::BarScreen
+  public var item: CoreFoundation::CGRect
+  public init(screenIndex: Swift::Int, screen: BarKit::BarScreen, item: CoreFoundation::CGRect)
+  public static func == (a: BarKit::BarAnchor, b: BarKit::BarAnchor) -> Swift::Bool
+}
+public enum BarPlacement {
+  public static func anchor(item: CoreFoundation::CGRect?, pointer: CoreFoundation::CGPoint?, screens: [BarKit::BarScreen]) -> BarKit::BarAnchor?
+  public static func barBottom(screen: BarKit::BarScreen, bars: [CoreFoundation::CGRect], item: CoreFoundation::CGRect) -> CoreFoundation::CGFloat
+  public static func needsBarWindows(_ screen: BarKit::BarScreen) -> Swift::Bool
+  public static func maxSurfaceHeight(surfaceTop: CoreFoundation::CGFloat, screen: BarKit::BarScreen) -> CoreFoundation::CGFloat
+  public static func frame(item: CoreFoundation::CGRect, screen: BarKit::BarScreen, barBottom: CoreFoundation::CGFloat, surfaceHeight: CoreFoundation::CGFloat) -> CoreFoundation::CGRect
+  public static func resized(window: CoreFoundation::CGRect, surfaceHeight: CoreFoundation::CGFloat, screen: BarKit::BarScreen) -> CoreFoundation::CGRect
+  public static func surface(inWindow window: CoreFoundation::CGRect) -> CoreFoundation::CGRect
+}
+public struct BarShortcut : Swift::Hashable, Swift::Sendable {
+  public struct Modifiers : Swift::OptionSet, Swift::Hashable, Swift::Sendable {
+    public let rawValue: Swift::Int
+    public init(rawValue: Swift::Int)
+    public static let control: BarKit::BarShortcut.BarKit::Modifiers
+    public static let option: BarKit::BarShortcut.BarKit::Modifiers
+    public static let shift: BarKit::BarShortcut.BarKit::Modifiers
+    public static let command: BarKit::BarShortcut.BarKit::Modifiers
+    public var symbols: Swift::String {
+      get
+    }
+    public typealias ArrayLiteralElement = BarKit::BarShortcut.BarKit::Modifiers
+    public typealias Element = BarKit::BarShortcut.BarKit::Modifiers
+    public typealias RawValue = Swift::Int
+  }
+  public enum Refusal : Swift::Error, Swift::Hashable, Swift::Sendable {
+    case needsModifier
+    case needsCommandOrControl
+    case unsupportedKey
+    case reserved
+    public static func == (a: BarKit::BarShortcut.BarKit::Refusal, b: BarKit::BarShortcut.BarKit::Refusal) -> Swift::Bool
+    public func hash(into hasher: inout Swift::Hasher)
+    public var hashValue: Swift::Int {
+      get
+    }
+  }
+  public let keyCode: Swift::UInt16
+  public let modifiers: BarKit::BarShortcut.BarKit::Modifiers
+  public init(keyCode: Swift::UInt16, modifiers: BarKit::BarShortcut.BarKit::Modifiers)
+  public func displayString(keyName: Swift::String? = nil) -> Swift::String
+  public func refusal(reserved: Swift::Set<BarKit::BarShortcut> = []) -> BarKit::BarShortcut.BarKit::Refusal?
+  public static func == (a: BarKit::BarShortcut, b: BarKit::BarShortcut) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+extension BarKit::BarShortcut : Swift::Codable {
+  public init(from decoder: any Swift::Decoder) throws
+  public func encode(to encoder: any Swift::Encoder) throws
+}
+@_Concurrency::MainActor final public class BarHotKey {
+  public enum Status : Swift::Equatable, Swift::Sendable {
+    case off
+    case registered
+    case failed(BarKit::BarHotKey.BarKit::Failure)
+    public static func == (a: BarKit::BarHotKey.BarKit::Status, b: BarKit::BarHotKey.BarKit::Status) -> Swift::Bool
+  }
+  public enum Failure : Swift::Equatable, Swift::Sendable {
+    case usedByAnotherApp
+    case usedInThisApp
+    case system(Swift::Int32)
+    public static func == (a: BarKit::BarHotKey.BarKit::Failure, b: BarKit::BarHotKey.BarKit::Failure) -> Swift::Bool
+  }
+  @_Concurrency::MainActor final public var shortcut: BarKit::BarShortcut? {
+    get
+  }
+  @_Concurrency::MainActor final public var status: BarKit::BarHotKey.BarKit::Status {
+    get
+  }
+  @_Concurrency::MainActor public init(_ shortcut: BarKit::BarShortcut? = nil, action: @escaping @_Concurrency::MainActor @Sendable () -> Swift::Void)
+  @objc isolated deinit
+  @discardableResult
+  @_Concurrency::MainActor final public func set(_ new: BarKit::BarShortcut?) -> BarKit::BarHotKey.BarKit::Status
+}
+extension BarKit::BarShortcut {
+  @_Concurrency::MainActor public var displayString: Swift::String {
+    get
+  }
+}
+@_Concurrency::MainActor public enum BarIcon {
+  @_Concurrency::MainActor public static func small(_ source: AppKit::NSImage) -> AppKit::NSImage
+}
+public enum BarItemPress : Swift::Equatable, Swift::Sendable {
+  case primary
+  case rightClick
+  case modifierClick
+  public var isSecondary: Swift::Bool {
+    get
+  }
+  public static func == (a: BarKit::BarItemPress, b: BarKit::BarItemPress) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+@_Concurrency::MainActor public enum BarLoginItem {
+  public enum Status : Swift::Equatable, Swift::Sendable {
+    case enabled, disabled, requiresApproval, notFound
+    public static func == (a: BarKit::BarLoginItem.BarKit::Status, b: BarKit::BarLoginItem.BarKit::Status) -> Swift::Bool
+    public func hash(into hasher: inout Swift::Hasher)
+    public var hashValue: Swift::Int {
+      get
+    }
+  }
+  public enum Failure : Swift::Error, Swift::Equatable, Swift::Sendable {
+    case registerFailed(Swift::String)
+    case unregisterFailed(Swift::String)
+    public static func == (a: BarKit::BarLoginItem.BarKit::Failure, b: BarKit::BarLoginItem.BarKit::Failure) -> Swift::Bool
+  }
+  @_Concurrency::MainActor public static var status: BarKit::BarLoginItem.BarKit::Status {
+    get
+  }
+  @_Concurrency::MainActor public static var isEnabled: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor public static func setEnabled(_ enabled: Swift::Bool) -> Swift::Result<BarKit::BarLoginItem.BarKit::Status, BarKit::BarLoginItem.BarKit::Failure>
+  @_Concurrency::MainActor public static func toggle() -> Swift::Result<BarKit::BarLoginItem.BarKit::Status, BarKit::BarLoginItem.BarKit::Failure>
+  @_Concurrency::MainActor public static func openSettings()
+}
+@_Concurrency::MainActor public enum BarMemory {
+  @_Concurrency::MainActor public static func trimSoon()
+  @_Concurrency::MainActor public static func cancelTrim()
+}
+@_Concurrency::MainActor public protocol BarFocusable : AppKit::NSView {
+  @_Concurrency::MainActor var acceptsBarFocus: Swift::Bool { get }
+  @_Concurrency::MainActor var showsBarFocus: Swift::Bool { get set }
+  @_Concurrency::MainActor func activateFromKeyboard()
+  @_Concurrency::MainActor func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+}
+extension BarKit::BarFocusable {
+  @_Concurrency::MainActor public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarPanel : AppKit::NSPanel {
+  @_Concurrency::MainActor @objc override final public var canBecomeKey: Swift::Bool {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override final public var canBecomeMain: Swift::Bool {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override final public func cancelOperation(_ sender: Any?)
+  @_Concurrency::MainActor @objc override final public func accessibilityPerformCancel() -> Swift::Bool
+  @_Concurrency::MainActor @objc override final public func sendEvent(_ event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override final public func keyDown(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor final public func clearKeyboardFocus()
+  @_Concurrency::MainActor final public func focus(_ item: any BarKit::BarFocusable)
+  @objc deinit
+}
+public enum BarCloseReason : Swift::Equatable, Swift::Sendable {
+  case statusItem
+  case escape
+  case outsideClick
+  case lostFocus
+  case otherApp
+  case spaceChanged
+  case displaysChanged
+  case automation
+  case app
+  public static func == (a: BarKit::BarCloseReason, b: BarKit::BarCloseReason) -> Swift::Bool
+  public func hash(into hasher: inout Swift::Hasher)
+  public var hashValue: Swift::Int {
+    get
+  }
+}
+@objc @_Concurrency::MainActor final public class BarPanelController : ObjectiveC::NSObject {
+  @_Concurrency::MainActor final public var makeContent: (() -> AppKit::NSView?)?
+  @_Concurrency::MainActor final public var didOpen: (() -> Swift::Void)?
+  @_Concurrency::MainActor final public var didClose: ((BarKit::BarCloseReason) -> Swift::Void)?
+  @_Concurrency::MainActor final public var keyHandler: ((AppKit::NSEvent) -> Swift::Bool)? {
+    get
+    set
+  }
+  @_Concurrency::MainActor final public let statusItem: BarKit::BarStatusItem?
+  @_Concurrency::MainActor final public let motion: BarKit::BarMotion
+  @_Concurrency::MainActor final public var isOpen: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public var content: AppKit::NSView? {
+    get
+  }
+  @_Concurrency::MainActor final public var panel: BarKit::BarPanel? {
+    get
+  }
+  @_Concurrency::MainActor final public var lastCloseReason: BarKit::BarCloseReason? {
+    get
+  }
+  @_Concurrency::MainActor final public var onSecondaryClick: ((BarKit::BarItemPress) -> Swift::Void)? {
+    get
+    set
+  }
+  @_Concurrency::MainActor final public var secondaryClickModifiers: AppKit::NSEvent.AppKit::ModifierFlags
+  @_Concurrency::MainActor public init(statusItem: BarKit::BarStatusItem?, accessibilityLabel: Swift::String? = nil)
+  @_Concurrency::MainActor final public func toggle()
+  @_Concurrency::MainActor final public func open()
+  @_Concurrency::MainActor final public func close()
+  @_Concurrency::MainActor final public func show(_ content: AppKit::NSView, animated: Swift::Bool = true)
+  @_Concurrency::MainActor final public func updateHeight(animated: Swift::Bool = true)
+  @_Concurrency::MainActor final public var isAutomationEnabled: Swift::Bool {
+    get
+  }
+  @objc deinit
+}
+@available(macOS 27, *)
+extension BarKit::BarPanelController : @_Concurrency::MainActor AppKit::NSStatusItemExpandedInterfaceDelegate {
+  @_Concurrency::MainActor @objc final public func statusItem(_ statusItem: AppKit::NSStatusItem, didBegin expandedInterfaceSession: AppKit::NSStatusItemExpandedInterfaceSession)
+  @_Concurrency::MainActor @objc final public func statusItemDidEndExpandedInterfaceSession(_ statusItem: AppKit::NSStatusItem, animated: Swift::Bool)
+}
+@_Concurrency::MainActor final public class BarStatusItem {
+  @_Concurrency::MainActor final public let item: AppKit::NSStatusItem
+  @_Concurrency::MainActor final public var button: AppKit::NSStatusBarButton? {
+    get
+  }
+  @_Concurrency::MainActor final public var appearanceDidChange: ((AppKit::NSAppearance) -> Swift::Void)? {
+    get
+    set
+  }
+  @_Concurrency::MainActor public init(length: CoreFoundation::CGFloat = NSStatusItem.variableLength)
+  @_Concurrency::MainActor final public func setImage(_ image: AppKit::NSImage?)
+  @_Concurrency::MainActor final public func setTitle(_ title: Swift::String)
+  @_Concurrency::MainActor final public func setAccessibilityTitle(_ title: Swift::String)
+  @_Concurrency::MainActor final public func setAccessibilityLabel(_ label: Swift::String)
+  @_Concurrency::MainActor final public var screenFrame: CoreFoundation::CGRect? {
+    get
+  }
+  @_Concurrency::MainActor final public var effectiveAppearance: AppKit::NSAppearance? {
+    get
+  }
+  @_Concurrency::MainActor final public func remove()
+  @objc deinit
+}
+@objc @_inheritsConvenienceInitializers @_Concurrency::MainActor @preconcurrency open class BarFlippedView : AppKit::NSView {
+  @_Concurrency::MainActor @preconcurrency @objc override dynamic open var isFlipped: Swift::Bool {
+    @objc get
+  }
+  @_Concurrency::MainActor @preconcurrency @objc override dynamic open func viewDidChangeEffectiveAppearance()
+  @_Concurrency::MainActor @preconcurrency @objc override dynamic public init(frame frameRect: Foundation::NSRect)
+  @_Concurrency::MainActor @preconcurrency @objc required dynamic public init?(coder: Foundation::NSCoder)
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarDisclosure : BarKit::BarStack {
+  @_Concurrency::MainActor final public let row: BarKit::BarRow
+  @_Concurrency::MainActor final public let group: BarKit::BarGroup
+  @_Concurrency::MainActor final public var isExpanded: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public var onToggle: ((Swift::Bool) -> Swift::Void)?
+  @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, value: Swift::String? = nil, content: [AppKit::NSView], isExpanded: Swift::Bool = false, onToggle: ((Swift::Bool) -> Swift::Void)? = nil)
+  @_Concurrency::MainActor final public func setValue(_ text: Swift::String)
+  @_Concurrency::MainActor final public func setExpanded(_ expanded: Swift::Bool, animated: Swift::Bool = true)
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarGroup : BarKit::BarStack {
+  @_Concurrency::MainActor public init(_ items: [AppKit::NSView] = [])
+  @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarList : BarKit::BarFlippedView {
+  public struct Item : Swift::Equatable {
+    public var id: Swift::String
+    public var title: Swift::String
+    public var leading: BarKit::BarRow.BarKit::Leading
+    public var trailing: BarKit::BarRow.BarKit::Trailing
+    public var isSelected: Swift::Bool
+    public var isOn: Swift::Bool?
+    public var keywords: Swift::String
+    public var help: Swift::String?
+    public init(id: Swift::String, title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, trailing: BarKit::BarRow.BarKit::Trailing = .none, isSelected: Swift::Bool = false, isOn: Swift::Bool? = nil, keywords: Swift::String = "", help: Swift::String? = nil)
+    public static func == (a: BarKit::BarList.BarKit::Item, b: BarKit::BarList.BarKit::Item) -> Swift::Bool
+  }
+  public struct Section : Swift::Equatable {
+    public var title: Swift::String?
+    public var items: [BarKit::BarList.BarKit::Item]
+    public init(_ title: Swift::String? = nil, items: [BarKit::BarList.BarKit::Item])
+    public static func == (a: BarKit::BarList.BarKit::Section, b: BarKit::BarList.BarKit::Section) -> Swift::Bool
+  }
+  @_Concurrency::MainActor final public var onActivate: (BarKit::BarList.BarKit::Item) -> Swift::Void
+  @_Concurrency::MainActor final public var onFilter: ((_ query: Swift::String, _ shown: Swift::Int) -> Swift::Void)?
+  @_Concurrency::MainActor final public var emptyText: Swift::String {
+    get
+    set
+  }
+  @_Concurrency::MainActor final public var noMatchText: Swift::String {
+    get
+    set
+  }
+  @_Concurrency::MainActor final public var query: Swift::String {
+    get
+  }
+  @_Concurrency::MainActor final public var highlightedID: Swift::String? {
+    get
+  }
+  @_Concurrency::MainActor final public var showsBarFocus: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor public init(accessibilityLabel: Swift::String, sections: [BarKit::BarList.BarKit::Section] = [], searchField: BarKit::BarSearchField? = nil, emptyText: Swift::String = "", noMatchText: Swift::String = "", onActivate: @escaping (BarKit::BarList.BarKit::Item) -> Swift::Void)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override final public func viewDidMoveToWindow()
+  @_Concurrency::MainActor final public func setSections(_ new: [BarKit::BarList.BarKit::Section])
+  @_Concurrency::MainActor final public var shownIDs: [Swift::String] {
+    get
+  }
+  @_Concurrency::MainActor final public func takeKeyboardFocus()
+  @_Concurrency::MainActor final public var acceptsBarFocus: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func activateFromKeyboard()
+  @_Concurrency::MainActor final public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarHeader : BarKit::BarFlippedView {
+  @_Concurrency::MainActor final public let titleField: AppKit::NSTextField
+  @_Concurrency::MainActor final public let valueField: AppKit::NSTextField
+  @_Concurrency::MainActor public init(title: Swift::String, value: Swift::String = "")
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public func setTitle(_ title: Swift::String)
+  @_Concurrency::MainActor final public func setValue(_ value: Swift::String, color: AppKit::NSColor = .secondaryLabelColor)
+  @_Concurrency::MainActor @objc override final public func layout()
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarDivider : BarKit::BarFlippedView {
+  @_Concurrency::MainActor @objc dynamic public init()
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarSectionTitle : BarKit::BarFlippedView {
+  @_Concurrency::MainActor final public let field: AppKit::NSTextField
+  @_Concurrency::MainActor public init(_ title: Swift::String)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override final public func layout()
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarControlRow : BarKit::BarFlippedView {
+  @_Concurrency::MainActor final public let caption: AppKit::NSTextField
+  @_Concurrency::MainActor final public let control: AppKit::NSControl
+  @_Concurrency::MainActor public init(_ title: Swift::String, control: AppKit::NSControl)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override final public func layout()
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarFooterHint : BarKit::BarFlippedView {
+  @_Concurrency::MainActor final public let field: AppKit::NSTextField
+  @_Concurrency::MainActor public init(_ text: Swift::String = "", wraps: Swift::Bool = false)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public func setText(_ text: Swift::String)
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarButtonRow : BarKit::BarFlippedView {
+  @_Concurrency::MainActor final public var buttons: [AppKit::NSButton] {
+    get
+  }
+  @_Concurrency::MainActor public init(_ items: [(title: Swift::String, action: () -> Swift::Void)])
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override final public func layout()
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarNotice : BarKit::BarFlippedView {
+  @_Concurrency::MainActor @objc dynamic public init()
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public func apply(title: Swift::String, body: Swift::String, symbol: Swift::String, ink: AppKit::NSColor = .secondaryLabelColor, fill: AppKit::NSColor? = nil, action: (title: Swift::String, handler: () -> Swift::Void)? = nil)
+  @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarColumn : BarKit::BarStack {
+  @_Concurrency::MainActor public init(_ items: [AppKit::NSView] = [])
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor public class BarRow : AppKit::NSButton, BarKit::BarFocusable {
+  public enum Leading : Swift::Equatable {
+    case none
+    case symbol(Swift::String)
+    case image(AppKit::NSImage)
+    case checkmark
+    case back
+    public static func == (a: BarKit::BarRow.BarKit::Leading, b: BarKit::BarRow.BarKit::Leading) -> Swift::Bool
+  }
+  public enum Trailing : Swift::Equatable {
+    case none
+    case value(Swift::String)
+    case shortcut(key: Swift::String, modifiers: AppKit::NSEvent.AppKit::ModifierFlags)
+    case chevron
+    case valueWithChevron(Swift::String)
+    public static func == (a: BarKit::BarRow.BarKit::Trailing, b: BarKit::BarRow.BarKit::Trailing) -> Swift::Bool
+  }
+  @_Concurrency::MainActor public var onPress: (() -> Swift::Void)?
+  @_Concurrency::MainActor public var isSelected: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor public var text: Swift::String {
+    get
+    set
+  }
+  @_Concurrency::MainActor public var trailingView: AppKit::NSView? {
+    get
+    set
+  }
+  @_Concurrency::MainActor public var showsBarFocus: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor public var valueIsAction: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, trailing: BarKit::BarRow.BarKit::Trailing = .none, weight: AppKit::NSFont.AppKit::Weight = .regular, onPress: (() -> Swift::Void)? = nil)
+  @_Concurrency::MainActor @objc override dynamic public var isFlipped: Swift::Bool {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override dynamic public var acceptsFirstResponder: Swift::Bool {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override dynamic public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor @objc override dynamic public func acceptsFirstMouse(for event: AppKit::NSEvent?) -> Swift::Bool
+  @_Concurrency::MainActor public func setLeading(_ new: BarKit::BarRow.BarKit::Leading)
+  @_Concurrency::MainActor public func setTrailing(_ new: BarKit::BarRow.BarKit::Trailing)
+  @_Concurrency::MainActor public func setValue(_ text: Swift::String)
+  @_Concurrency::MainActor @objc override dynamic public func layout()
+  @_Concurrency::MainActor @objc override dynamic public func hitTest(_ point: Foundation::NSPoint) -> AppKit::NSView?
+  @_Concurrency::MainActor @objc override dynamic public func draw(_ dirtyRect: Foundation::NSRect)
+  @_Concurrency::MainActor @objc override dynamic public func updateTrackingAreas()
+  @_Concurrency::MainActor @objc override dynamic public func viewDidMoveToWindow()
+  @_Concurrency::MainActor @objc override dynamic public func mouseEntered(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override dynamic public func mouseMoved(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override dynamic public func mouseExited(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override dynamic public func accessibilityPerformPress() -> Swift::Bool
+  @_Concurrency::MainActor @objc override dynamic public func accessibilityValue() -> Any?
+  @_Concurrency::MainActor @objc override dynamic public func isAccessibilitySelected() -> Swift::Bool
+  @_Concurrency::MainActor public var acceptsBarFocus: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor public func activateFromKeyboard()
+  @_Concurrency::MainActor public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+  @objc deinit
+}
+extension BarKit::BarRow {
+  @_Concurrency::MainActor public static func back(_ title: Swift::String, onPress: (() -> Swift::Void)? = nil) -> BarKit::BarRow
+}
+@objc @_Concurrency::MainActor final public class BarSwitchRow : BarKit::BarRow {
+  @_Concurrency::MainActor final public let toggle: AppKit::NSSwitch
+  @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, weight: AppKit::NSFont.AppKit::Weight = .regular, isOn: Swift::Bool = false, onToggle: @escaping (Swift::Bool) -> Swift::Void)
+  @_Concurrency::MainActor final public var isOn: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func setOn(_ on: Swift::Bool, enabled: Swift::Bool = true)
+  @_Concurrency::MainActor @objc override final public func accessibilityValue() -> Any?
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarSearchField : BarKit::BarFlippedView {
+  @_Concurrency::MainActor final public let field: AppKit::NSSearchField
+  @_Concurrency::MainActor final public var hidesWhenEmpty: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor public init(placeholder: Swift::String)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public var text: Swift::String {
+    get
+  }
+  @_Concurrency::MainActor final public func setText(_ text: Swift::String)
+  @_Concurrency::MainActor final public var isEditing: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func beginEditing()
+  @_Concurrency::MainActor @objc override final public func layout()
+  @_Concurrency::MainActor @objc override final public func viewWillMove(toWindow newWindow: AppKit::NSWindow?)
+  @_Concurrency::MainActor @objc override final public func viewDidMoveToWindow()
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarSegmentedRow : BarKit::BarFlippedView, BarKit::BarFocusable {
+  public enum Style : Swift::Sendable {
+    case trailing, fullWidth
+    public static func == (a: BarKit::BarSegmentedRow.BarKit::Style, b: BarKit::BarSegmentedRow.BarKit::Style) -> Swift::Bool
+    public func hash(into hasher: inout Swift::Hasher)
+    public var hashValue: Swift::Int {
+      get
+    }
+  }
+  @_Concurrency::MainActor final public let control: AppKit::NSSegmentedControl
+  @_Concurrency::MainActor final public var onSelect: (Swift::Int) -> Swift::Void
+  @_Concurrency::MainActor final public var showsBarFocus: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor public init(_ title: Swift::String, labels: [Swift::String], selected: Swift::Int, style: BarKit::BarSegmentedRow.BarKit::Style = .trailing, onSelect: @escaping (Swift::Int) -> Swift::Void)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public var selected: Swift::Int {
+    get
+  }
+  @_Concurrency::MainActor final public func setSelected(_ index: Swift::Int)
+  @_Concurrency::MainActor final public func setLabels(_ labels: [Swift::String])
+  @_Concurrency::MainActor @objc override final public func layout()
+  @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @_Concurrency::MainActor final public var acceptsBarFocus: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func activateFromKeyboard()
+  @_Concurrency::MainActor final public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+  @objc deinit
+}
+@objc @_Concurrency::MainActor final public class BarShortcutRow : BarKit::BarRow {
+  @_Concurrency::MainActor final public let hotKey: BarKit::BarHotKey
+  @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, hotKey: BarKit::BarHotKey, onChange: @escaping (BarKit::BarShortcut?) -> Swift::Void)
+  @objc isolated deinit
+  @_Concurrency::MainActor final public var isRecording: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor @objc override final public func hitTest(_ point: Foundation::NSPoint) -> AppKit::NSView?
+  @_Concurrency::MainActor @objc override final public func viewDidMoveToWindow()
+  @_Concurrency::MainActor @objc override final public func accessibilityValue() -> Any?
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarSliderRow : BarKit::BarFlippedView, BarKit::BarFocusable {
+  @_Concurrency::MainActor final public var onChange: (_ value: Swift::Double, _ isFinal: Swift::Bool) -> Swift::Void
+  @_Concurrency::MainActor final public var showsBarFocus: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor final public var slider: AppKit::NSSlider {
+    get
+  }
+  @_Concurrency::MainActor public init(_ title: Swift::String, value: Swift::Double, in range: Swift::ClosedRange<Swift::Double> = 0...1, minSymbol: Swift::String? = nil, maxSymbol: Swift::String? = nil, onChange: @escaping (_ value: Swift::Double, _ isFinal: Swift::Bool) -> Swift::Void)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public var value: Swift::Double {
+    get
+  }
+  @_Concurrency::MainActor final public var isDragging: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func setValue(_ value: Swift::Double)
+  @_Concurrency::MainActor final public func setValueText(_ text: Swift::String)
+  @_Concurrency::MainActor @objc override final public func layout()
+  @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @_Concurrency::MainActor final public var acceptsBarFocus: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func activateFromKeyboard()
+  @_Concurrency::MainActor final public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor public class BarStack : BarKit::BarFlippedView {
+  @_Concurrency::MainActor public var items: [AppKit::NSView] {
+    get
+  }
+  @_Concurrency::MainActor public var stackHeight: CoreFoundation::CGFloat {
+    get
+  }
+  @_Concurrency::MainActor @objc override dynamic public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor public func append(_ item: AppKit::NSView)
+  @_Concurrency::MainActor public func setVisible(_ item: AppKit::NSView, _ visible: Swift::Bool, animated: Swift::Bool = false)
+  @_Concurrency::MainActor public func relayout()
+  @_Concurrency::MainActor public func update(animated: Swift::Bool = false, _ changes: () -> Swift::Void)
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarStepperRow : BarKit::BarFlippedView, BarKit::BarFocusable {
+  @_Concurrency::MainActor final public var onStep: (Swift::Int) -> Swift::Void
+  @_Concurrency::MainActor final public var showsBarFocus: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor public init(_ title: Swift::String, value: Swift::String, onStep: @escaping (Swift::Int) -> Swift::Void)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public var value: Swift::String {
+    get
+  }
+  @_Concurrency::MainActor final public var title: Swift::String {
+    get
+  }
+  @_Concurrency::MainActor final public func setTitle(_ title: Swift::String)
+  @_Concurrency::MainActor final public func setValue(_ text: Swift::String, canDecrement: Swift::Bool = true, canIncrement: Swift::Bool = true)
+  @_Concurrency::MainActor @objc override final public func layout()
+  @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @_Concurrency::MainActor @objc override final public func accessibilityValue() -> Any?
+  @_Concurrency::MainActor @objc override final public func accessibilityPerformIncrement() -> Swift::Bool
+  @_Concurrency::MainActor @objc override final public func accessibilityPerformDecrement() -> Swift::Bool
+  @_Concurrency::MainActor final public var acceptsBarFocus: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func activateFromKeyboard()
+  @_Concurrency::MainActor final public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+  @objc deinit
+}
+@_Concurrency::MainActor public enum BarText {
+  public enum Style : Swift::Sendable {
+    case title
+    case headline
+    case value
+    case footnote
+    public static func == (a: BarKit::BarText.BarKit::Style, b: BarKit::BarText.BarKit::Style) -> Swift::Bool
+    public func hash(into hasher: inout Swift::Hasher)
+    public var hashValue: Swift::Int {
+      get
+    }
+  }
+  @_Concurrency::MainActor public static func label(_ text: Swift::String = "", style: BarKit::BarText.BarKit::Style, alignment: AppKit::NSTextAlignment = .left) -> AppKit::NSTextField
+  @_Concurrency::MainActor public static func label(_ text: Swift::String = "", size: CoreFoundation::CGFloat = BarMetrics.titleSize, weight: AppKit::NSFont.AppKit::Weight = .regular, secondary: Swift::Bool = false, digits: Swift::Bool = false, alignment: AppKit::NSTextAlignment = .left) -> AppKit::NSTextField
+  @_Concurrency::MainActor public static func font(size: CoreFoundation::CGFloat, weight: AppKit::NSFont.AppKit::Weight = .regular, digits: Swift::Bool = false) -> AppKit::NSFont
+  @_Concurrency::MainActor public static func symbol(_ name: Swift::String, size: CoreFoundation::CGFloat = BarMetrics.symbolSize, weight: AppKit::NSFont.AppKit::Weight = .regular) -> AppKit::NSImage?
+}
+extension AppKit::NSTextField {
+  @_Concurrency::MainActor @preconcurrency public var textWidth: CoreFoundation::CGFloat {
+    get
+  }
+  @_Concurrency::MainActor @preconcurrency public func setText(_ text: Swift::String)
+}
+extension AppKit::NSView {
+  @_Concurrency::MainActor @preconcurrency public func hideFromAccessibility()
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarThumbnailRow : BarKit::BarFlippedView {
+  @_Concurrency::MainActor final public var wells: [BarKit::BarThumbnail] {
+    get
+  }
+  @_Concurrency::MainActor public init(_ items: [(title: Swift::String, onPress: () -> Swift::Void)], placeholder: Swift::String)
+  @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
+    @objc get
+  }
+  @_Concurrency::MainActor final public func setImage(_ image: AppKit::NSImage?, at index: Swift::Int)
+  @_Concurrency::MainActor @objc override final public func layout()
+  @objc deinit
+}
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarThumbnail : BarKit::BarFlippedView, BarKit::BarFocusable {
+  @_Concurrency::MainActor final public var image: AppKit::NSImage? {
+    get
+    set
+  }
+  @_Concurrency::MainActor final public var showsBarFocus: Swift::Bool {
+    get
+    set
+  }
+  @_Concurrency::MainActor final public var onPress: () -> Swift::Void
+  @_Concurrency::MainActor @objc override final public func acceptsFirstMouse(for event: AppKit::NSEvent?) -> Swift::Bool
+  @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @_Concurrency::MainActor @objc override final public func updateTrackingAreas()
+  @_Concurrency::MainActor @objc override final public func viewDidMoveToWindow()
+  @_Concurrency::MainActor @objc override final public func mouseEntered(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override final public func mouseExited(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override final public func mouseDown(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override final public func mouseUp(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override final public func accessibilityValue() -> Any?
+  @_Concurrency::MainActor @objc override final public func accessibilityPerformPress() -> Swift::Bool
+  @_Concurrency::MainActor final public var acceptsBarFocus: Swift::Bool {
+    get
+  }
+  @_Concurrency::MainActor final public func activateFromKeyboard()
+  @objc deinit
+}
+extension BarKit::BarMotion.BarKit::Timing : Swift::Hashable {}
+extension BarKit::BarHotKey : Swift::Sendable {}
+extension BarKit::BarIcon : Swift::Sendable {}
+extension BarKit::BarItemPress : Swift::Hashable {}
+extension BarKit::BarLoginItem : Swift::Sendable {}
+extension BarKit::BarLoginItem.BarKit::Status : Swift::Hashable {}
+extension BarKit::BarMemory : Swift::Sendable {}
+extension BarKit::BarCloseReason : Swift::Hashable {}
+extension BarKit::BarPanelController : Swift::Sendable {}
+extension BarKit::BarStatusItem : Swift::Sendable {}
+extension BarKit::BarList : BarKit::BarFocusable {}
+extension BarKit::BarSegmentedRow.BarKit::Style : Swift::Equatable {}
+extension BarKit::BarSegmentedRow.BarKit::Style : Swift::Hashable {}
+extension BarKit::BarText : Swift::Sendable {}
+extension BarKit::BarText.BarKit::Style : Swift::Equatable {}
+extension BarKit::BarText.BarKit::Style : Swift::Hashable {}

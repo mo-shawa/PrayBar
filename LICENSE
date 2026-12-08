@@ -19,3 +19,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+-------------------------------------------------------------------------------
+
+The MIT License above covers PrayBar's source code. It does not cover the
+prebuilt BarKit binaries in the Frameworks folder (BarKit.xcframework and
+BarKitTesting.xcframework), which are closed source:
+
+BarKit
+Copyright (c) 2026 Mahmoud Shawa. All rights reserved.
+
+You may use, copy and redistribute the BarKit binaries, unmodified, to build,
+test, run and distribute PrayBar or software derived from PrayBar. No other
+rights are granted. The binaries are provided "as is", without warranty of any
+kind, and the disclaimer and limitation of liability above apply to them too.

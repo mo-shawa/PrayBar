@@ -138,19 +138,6 @@ final class PanelFixtureTests: XCTestCase {
         }
     }
 
-    @MainActor func testAnchorsAtNotchedAndExternalDisplayEdges() {
-        for visible in [NSRect(x: 0, y: 0, width: 1512, height: 944), NSRect(x: -2560, y: 200, width: 2560, height: 1415)] {
-            for x in [visible.minX, visible.midX, visible.maxX] {
-                let frame = PanelController.frame(center: x, visible: visible)
-                XCTAssertEqual(frame.size, NSSize(width: 304, height: 312))
-                XCTAssertEqual(frame.maxY, visible.maxY - 1)
-                XCTAssertGreaterThanOrEqual(frame.minX, visible.minX + 8)
-                XCTAssertLessThanOrEqual(frame.maxX, visible.maxX - 8)
-                if x == visible.midX { XCTAssertEqual(frame.midX, x) }
-            }
-        }
-    }
-
     func testMasterToggleRestoresTheSameRemindersAfterRelaunch() {
         let name = "PrayBarTests.\(UUID())"
         let defaults = UserDefaults(suiteName: name)!

@@ -1,0 +1,21 @@
+{
+  "name": "PrayBar",
+  "bundleIdentifier": "dev.personal.PrayBar",
+  "teamIdentifier": "36NCXP6RYB",
+  "minimumSystemVersion": "13.0",
+  "architectures": "arm64",
+  "requiredFiles": ["Contents/Resources/LICENSE", "Contents/Resources/Adhan-LICENSE.txt"],
+  "build": {
+    "kind": "xcode",
+    "project": "PrayBar.xcodeproj",
+    "scheme": "PrayBar",
+    "arguments": ["-clonedSourcePackagesDirPath", ".build/xcode-packages", "-onlyUsePackageVersionsFromResolvedFile"],
+    "unchanged": ["Package.resolved", "PrayBar.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"]
+  },
+  "release": {
+    "downloadBase": "https://github.com/mo-shawa/PrayBar/releases/download/v{version}/",
+    "versionedNames": false,
+    "output": "build/distribution",
+    "notaryProfile": "PrayBarNotary"
+  }
+}

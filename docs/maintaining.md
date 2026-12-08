@@ -17,9 +17,11 @@ open build/Build/Products/Release/PrayBar.app
 
 Local builds are ad-hoc signed, so you don't need a paid developer account. macOS may ask for location permission again after a rebuild. Quit any installed copy before running your own.
 
-Adhan is pinned to 1.5.0 in both package lockfiles. The XCTest suite covers prayer transitions, both sides of the date line, DST, high latitudes, mosque edits across all selectable methods, location recovery and the notification requests the app submits. Integration tests use isolated preferences and an in-memory notification center.
+The menu bar panel's shared parts come from BarKit, which is closed source and included prebuilt in `Frameworks/` (see `LICENSE`). You don't need anything else to build: Xcode links `Frameworks/BarKit.xcframework`, and the Swift package's tests also use `Frameworks/BarKitTesting.xcframework` for the family checks. The binaries contain no networking code. The maintainer replaces them from BarKit; don't edit or rebuild them here.
 
-AppKit owns the menu bar item, timetable panel and details menu. The SwiftUI Settings window exists while open. A one-shot timer updates the countdown at minute boundaries or the clock display at prayer changes and midnight. A location expiry can bring the next update forward. Location checks time out after 30 seconds. One-shot timers handle retries. The display timer sleeps with the screen and still wakes for a day rollover or a location refresh while the Mac is awake.
+Adhan is pinned to 1.5.0 in both package lockfiles. The tests never put a window on screen: the panel opens on a simulated display. To look at every panel state in light and dark, run `PRAYBAR_RENDER_DIR=/some/folder swift test -c release --filter testReviewRenders`. The XCTest suite covers prayer transitions, both sides of the date line, DST, high latitudes, mosque edits across all selectable methods, location recovery and the notification requests the app submits. Integration tests use isolated preferences and an in-memory notification center.
+
+AppKit owns the menu bar item, timetable panel and details menu; the panel itself is BarKit's. The SwiftUI Settings window exists while open. A one-shot timer updates the countdown at minute boundaries or the clock display at prayer changes and midnight. A location expiry can bring the next update forward. Location checks time out after 30 seconds. One-shot timers handle retries. The display timer sleeps with the screen and still wakes for a day rollover or a location refresh while the Mac is awake.
 
 ## Measuring CPU and memory
 
@@ -32,7 +34,7 @@ build/profile-idle $(pgrep -x PrayBar) 300 > run.csv
 python3 scripts/summarize-idle.py run.csv
 ```
 
-The sampler isn't part of the app. It reads PrayBar's process counters every five seconds and reports CPU, memory, wakeups and disk I/O.
+The sampler isn't part of the app. The maintainer also measures each release with BarKit's measuring tool against `barmeasure-budget.json`; it opens the panel through the app's `--barkit-automation` hook, which does nothing unless the app is launched with that argument. It reads PrayBar's process counters every five seconds and reports CPU, memory, wakeups and disk I/O.
 
 ## Releasing
 
@@ -48,3 +50,5 @@ The tag sets the app's version. The release workflow signs and notarizes the app
 The workflow uses a `release` environment, limited to `main` and `v*` tags, with these secrets: `SIGNING_CERTIFICATE_P12` (the password-protected Developer ID certificate, base64-encoded), `SIGNING_CERTIFICATE_PASSWORD`, `APPLE_ID` and `NOTARIZATION_PASSWORD`. Its variables are `APPLE_TEAM_ID` and `SIGNING_IDENTITY`. Pull request checks never get the signing secrets.
 
 The Release workflow needs GitHub's `xcode-27` machine, which wasn't picking up jobs in December 2026. If a tagged run isn't picked up within 15 minutes, release from your own Mac instead. To release from your own Mac, store notarization credentials with `xcrun notarytool store-credentials PrayBarNotary`, run the tests, then run `scripts/release.sh VERSION BUILD_NUMBER` with `SIGNING_IDENTITY` and `APPLE_TEAM_ID` set. The verified DMG goes to `build/distribution/`, and the script won't overwrite an existing one. If notarization takes longer than the script's 45-minute wait, check the saved submission ID before running it again.
+
+`bar-release.json` describes the app to the maintainer's shared build script (part of BarKit, not public), which builds, signs and checks the app the same way for every app that uses BarKit. `scripts/release.sh`, `scripts/ci-signing.sh`, `scripts/package-dmg.sh` and `scripts/verify-release.sh` stay: the GitHub Release workflow and releases from your own Mac use them.

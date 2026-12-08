@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import ServiceManagement
+import BarKit
 import PrayBarCore
 
 @MainActor
@@ -10,11 +10,15 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private(set) var location: LocationProvider!
     private let cache = ScheduleCache()
     private let scheduler: UpdateScheduler
-    private var statusItem: NSStatusItem!
-    private(set) var panel: PanelController?
+    private var statusItem: BarStatusItem?
+    private(set) var panel: PrayerPanel?
+    /// Tests put the panel on a simulated display (`BarOffscreen`) before it first opens.
+    var panelSetup: ((BarPanelController) -> Void)?
     private weak var settingsForm: SettingsDraft?
     let menu = NSMenu()
-    private var settingsWindow: NSWindow?
+    private(set) var settingsWindow: NSWindow?
+    /// Off in tests: the Settings window is built but never shown, and the app is never activated.
+    var showsWindows = true
     private var settingsContext: SettingsTimetableContext?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var systemSleeping = false
@@ -114,17 +118,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     func applicationDidFinishLaunching(_ notification: Notification) {
         if notificationController == nil { notificationController = NotificationController() }
         useLocation(LocationProvider(cache: store.loadFix()))
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        let item = BarStatusItem()
+        item.button?.imagePosition = .imageTrailing
+        statusItem = item
+        // BarKit's panel takes the status item's clicks from here on.
+        _ = makePanel()
         menu.autoenablesItems = false
         menu.delegate = self
-        if #available(macOS 27, *) {
-            // The menu-bar host decides whether the original press starts a session.
-            statusItem.expandedInterfaceDelegate = self
-        } else {
-            statusItem.button?.target = self
-            statusItem.button?.action = #selector(togglePanel)
-            statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
-        }
         installMenuActions()
         installObservers()
         location.observeZone(.current)
@@ -280,10 +280,10 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         if preferences.displayMode == .countdown {
             setTitle("\(next.stop.title) · \(Indicator.countdown(to: next.time, now: now))")
         }
-        if let panel, panel.isOpen, var value = panel.view.state {
+        if let panel, panel.isOpen, var value = panel.state {
             value.countdown = PanelState.countdown(to: next, now: now)
             value.progress = PanelState.progress(to: next, now: now)
-            panel.view.show(value)
+            panel.show(value)
         }
         scheduleDisplay(now: now, snapshot: snapshot)
     }
@@ -320,7 +320,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             alert.messageText = "Prayer times are ready"
             alert.informativeText = "Using \(preferences.locationMode.rawValue) location, \(preferences.method.label), and \(preferences.asr == .hanafi ? "Hanafi" : "Standard") Asr. You can change these choices in Settings at any time."
             let launchAtLogin = NSButton(checkboxWithTitle: "Launch at login (recommended)", target: nil, action: nil)
-            launchAtLogin.state = [.enabled, .requiresApproval].contains(SMAppService.mainApp.status) ? .on : .off
+            launchAtLogin.state = self.launchesAtLogin ? .on : .off
             launchAtLogin.toolTip = "Keep prayer times and reminders available whenever you log in to your Mac."
             launchAtLogin.sizeToFit()
             alert.accessoryView = launchAtLogin
@@ -337,64 +337,55 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
                 self.showSettings()
                 return
             }
+            // When macOS needs approval, BarLoginItem has already opened Login Items in System Settings.
             if response == .alertSecondButtonReturn { self.showSettings() }
-            if launchAtLogin.state == .on, SMAppService.mainApp.status == .requiresApproval {
-                let approval = NSAlert()
-                approval.messageText = "Allow PrayBar to launch at login"
-                approval.informativeText = "macOS needs your approval in Login Items. Prayer times will keep working while PrayBar is open."
-                approval.addButton(withTitle: "Open Login Items…")
-                approval.addButton(withTitle: "Later")
-                if approval.runModal() == .alertFirstButtonReturn { SMAppService.openSystemSettingsLoginItems() }
-            }
         }
     }
     private func setTitle(_ title: String) {
         guard title != lastTitle || locationWarning != lastLocationWarning else { return }
-        let warningChanged = locationWarning != lastLocationWarning
         lastTitle = title
         lastLocationWarning = locationWarning
-        guard let button = statusItem?.button else { return }
-        button.title = title
-        if warningChanged {
-            // Reassigning a status item image redraws it on every display, so only on change.
-            let target = locationWarning ? locationWarningSymbol : nil
-            if button.image !== target { button.image = target }
-            button.imagePosition = .imageTrailing
+        guard let statusItem else { return }
+        statusItem.setTitle(title)
+        // Assigned only when it changes: reassigning a status item image redraws it on every display.
+        statusItem.setImage(locationWarning ? locationWarningSymbol : nil)
+        statusItem.setAccessibilityLabel("Next prayer: \(title)" + (locationWarning ? ". Location may be out of date." : ""))
+    }
+
+    /// Opens or closes the panel, as a click on the status item does. For tests: BarKit wires the real click.
+    func togglePanel() { makePanel().toggle() }
+
+    private func makePanel() -> PrayerPanel {
+        if let panel { return panel }
+        let panel = PrayerPanel(statusItem: statusItem)
+        panelSetup?(panel.bar)
+        panel.makeState = { [weak self] in self?.panelWillOpen() }
+        panel.didOpen = { [weak self] in
+            guard let self else { return }
+            if self.panel?.state?.notifications == .denied { self.refreshNotificationAuthorization() }
+            if self.preferences?.displayMode == .clock, let snapshot = self.snapshot { self.scheduleDisplay(now: Date(), snapshot: snapshot) }
         }
-        button.setAccessibilityLabel("Next prayer: \(title)" + (locationWarning ? ". Location may be out of date." : ""))
+        panel.didClose = { [weak self] in
+            guard let self, self.preferences?.displayMode == .clock, let snapshot = self.snapshot else { return }
+            self.scheduleDisplay(now: Date(), snapshot: snapshot)
+        }
+        panel.actions = PanelActions(
+            location: { [weak self] in self?.performLocationAction() },
+            retryLocation: { [weak self] in self?.refreshLocation() },
+            toggleNotifications: { [weak self] in self?.toggleNotifications() },
+            notificationSettings: { [weak self] in self?.openNotificationSettings() },
+            settings: { [weak self] in self?.showSettings() },
+            quit: { [weak self] in self?.quit() })
+        self.panel = panel
+        return panel
     }
 
-    @objc func togglePanel() {
-        if let panel, panel.isOpen { panel.close(); return }
-        openPanel()
-    }
-
-    private func openPanel() {
-        guard panel?.isOpen != true else { return }
+    /// The state the panel opens with, after bringing the timetable up to date.
+    private func panelWillOpen() -> PanelState {
         if location.permissionBlocked && waitingForTravelLocation { location.recheckPermission() }
-        if panel == nil {
-            let controller = PanelController(button: statusItem?.button)
-            controller.view.locationRetry.target = self
-            controller.view.locationRetry.action = #selector(refreshLocation)
-            controller.view.location.invoke = { [weak self] in self?.performLocationAction() }
-            controller.view.notifications.invoke = { [weak self] in self?.toggleNotifications() }
-            controller.view.settings.invoke = { [weak self] in self?.showSettings() }
-            controller.view.quit.invoke = { [weak self] in self?.quit() }
-            controller.didClose = { [weak self] in
-                guard let self else { return }
-                if #available(macOS 27, *) { self.statusItem?.expandedInterfaceSession?.cancel() }
-                if self.preferences?.displayMode == .clock, let snapshot = self.snapshot {
-                    self.scheduleDisplay(now: Date(), snapshot: snapshot)
-                }
-            }
-            panel = controller
-        }
         let now = Date()
         update(now: now)
-        let state = panelState(now: now)
-        panel?.open(state)
-        if panel?.isOpen == true, state.notifications == .denied { refreshNotificationAuthorization() }
-        if preferences?.displayMode == .clock, let snapshot { scheduleDisplay(now: now, snapshot: snapshot) }
+        return panelState(now: now)
     }
 
     private func refreshReminderPresentation(now: Date = Date()) {
@@ -402,7 +393,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             form.follow(options, status: notificationController?.status ?? reminderStatus.detail)
         }
         guard let panel, panel.isOpen else { return }
-        panel.view.show(panelState(now: now))
+        panel.show(panelState(now: now))
     }
 
     private func panelState(now: Date) -> PanelState {
@@ -437,7 +428,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     }
 
     private func performLocationAction() {
-        switch panel?.view.state?.place.action {
+        switch panel?.state?.place.action {
         case .retry, .refresh: refreshLocation()
         case .edit: showSettings()
         case .allow:
@@ -445,9 +436,14 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!)
         case .useHere: showSettings()
         case .confirmZone:
-            if let fix = panel?.view.state?.place.confirmation { location.confirmZone(for: fix) }
+            if let fix = panel?.state?.place.confirmation { location.confirmZone(for: fix) }
         case .waiting, nil: break
         }
+    }
+
+    private func openNotificationSettings() {
+        panel?.close()
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
     }
 
     private func toggleNotifications() {
@@ -596,8 +592,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     @objc private func showSettings() {
         panel?.close()
         if store.shouldOfferSettings { store.didOfferSettings() }
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        if let settingsWindow { settingsWindow.makeKeyAndOrderFront(nil); return }
+        if showsWindows { NSApplication.shared.activate(ignoringOtherApps: true) }
+        if let settingsWindow {
+            if showsWindows { settingsWindow.makeKeyAndOrderFront(nil) }
+            return
+        }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 660), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "PrayBar Settings"
         window.isReleasedWhenClosed = false
@@ -611,17 +610,22 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         window.contentView = NSHostingView(rootView: view)
         settingsForm = view.form
         settingsWindow = window
-        window.center(); window.makeKeyAndOrderFront(nil)
+        if showsWindows { window.center(); window.makeKeyAndOrderFront(nil) }
         refreshLocation()
     }
 
+    /// On, or waiting for the person's approval in Login Items.
+    private var launchesAtLogin: Bool { [.enabled, .requiresApproval].contains(BarLoginItem.status) }
+
     private func setLaunchAtLogin(_ enabled: Bool) -> String? {
-        let service = SMAppService.mainApp
-        do {
-            if enabled, service.status != .enabled, service.status != .requiresApproval { try service.register() }
-            if !enabled, [.enabled, .requiresApproval].contains(service.status) { try service.unregister() }
-        } catch { return "Could not change launch at login: \(error.localizedDescription)" }
-        return nil
+        guard enabled != launchesAtLogin else { return nil }
+        switch BarLoginItem.setEnabled(enabled) {
+        case .success: return nil
+        case .failure(.registerFailed(let reason)), .failure(.unregisterFailed(let reason)):
+            return "Could not change launch at login: \(reason)"
+        // BarKit is a library-evolution binary, so its enums may gain cases.
+        @unknown default: return "Could not change launch at login."
+        }
     }
 
     private func save(_ draft: Preferences, launchAtLogin: Bool) -> String? {
@@ -665,16 +669,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         notificationController?.stop()
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
-        NSStatusBar.system.removeStatusItem(statusItem)
-    }
-}
-@available(macOS 27, *)
-extension AppController: @MainActor NSStatusItemExpandedInterfaceDelegate {
-    func statusItem(_ statusItem: NSStatusItem, didBegin expandedInterfaceSession: NSStatusItemExpandedInterfaceSession) {
-        openPanel()
-    }
-
-    func statusItemDidEndExpandedInterfaceSession(_ statusItem: NSStatusItem, animated: Bool) {
-        panel?.close()
+        statusItem?.remove()
     }
 }

@@ -30,8 +30,8 @@ PrayBar needs macOS 13 or later on an Apple Silicon Mac.
 ## More detail
 
 - [How PrayBar works](docs/how-it-works.md): installing, location and travel, reminders, matching a mosque, and the edge cases near the poles.
-- [Building, measuring and releasing](docs/maintaining.md): build it yourself in Xcode 27 or later (no paid developer account needed), run the tests, and see how releases are made.
+- [Building, measuring and releasing](docs/maintaining.md): build it yourself in Xcode 27 or later (no paid developer account needed), run the tests, and see how releases are made. The panel's shared parts come from BarKit, a closed-source package included prebuilt in `Frameworks/`, so a clone builds on its own.
 
 ## License
 
-[MIT](LICENSE), copyright © 2026 Mahmoud Shawa. Adhan Swift's MIT notice is in [Resources/Adhan-LICENSE.txt](Resources/Adhan-LICENSE.txt). Both ship inside the app.
+PrayBar's source is [MIT](LICENSE), copyright © 2026 Mahmoud Shawa. The prebuilt BarKit binaries in `Frameworks/` are not: they are closed source, by the same author, and may be redistributed unmodified as part of PrayBar or software built from it ([LICENSE](LICENSE) has the terms). Adhan Swift's MIT notice is in [Resources/Adhan-LICENSE.txt](Resources/Adhan-LICENSE.txt). Both licence files ship inside the app.

@@ -8,7 +8,7 @@ import XCTest
 
 extension PanelReminderTests {
     private func openSession(options: NotificationPreferences = .init(), access: UNAuthorizationStatus = .authorized,
-                             refuseStarts: Bool = false) async throws -> (AppController, PanelController, NotificationController, MovingCenter, PreferenceStore) {
+                             refuseStarts: Bool = false) async throws -> (AppController, PrayerPanel, NotificationController, MovingCenter, PreferenceStore) {
         let suite = "PrayBarTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let store = PreferenceStore(defaults: defaults)
@@ -21,7 +21,7 @@ extension PanelReminderTests {
         if refuseStarts { center.refuse = Set(PrayerName.allCases.map { "Time for \($0.rawValue)" }) }
         let controller = client(center)
         let timer = UpdateScheduler()
-        let app = AppController(store: store, notifications: controller, locationRetry: timer)
+        let app = AppController(store: store, notifications: controller, locationRetry: timer).offscreen()
         addTeardownBlock { @MainActor in
             app.panel?.close()
             timer.cancel()
@@ -41,7 +41,7 @@ extension PanelReminderTests {
         XCTAssertTrue(controller.status.hasPrefix("Some reminders could not be scheduled"))
         XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminder error") == true)
         XCTAssertEqual(panel.view.notifications.accessibilityHelp(), controller.status)
-        XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Int, 1)
+        XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Bool, true)
     }
 
     func testReviewPanelRestoresMostRecentSettingsSelection() async throws {
@@ -94,7 +94,7 @@ extension PanelReminderTests {
                                timeZoneIdentifier: zone.identifier == "Europe/London" ? "Asia/Amman" : "Europe/London"))
         let timer = UpdateScheduler()
         let controller = client(MovingCenter())
-        let app = AppController(store: store, notifications: controller, locationRetry: timer)
+        let app = AppController(store: store, notifications: controller, locationRetry: timer).offscreen()
         defer { timer.cancel() }
         app.loadTimetable()
         var blocked = true
@@ -109,7 +109,7 @@ extension PanelReminderTests {
         XCTAssertEqual(panel.view.state?.name, "Location needed")
         XCTAssertEqual(panel.view.state?.place.action, .allow)
         XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminders paused") == true)
-        XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Int, 1)
+        XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Bool, true)
         blocked = false
         app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
         XCTAssertEqual(panel.view.state?.place.action, .retry)
@@ -129,7 +129,8 @@ extension PanelReminderTests {
         let (app, panel, _, _, store) = try await openSession()
         panel.close()
         app.perform(NSSelectorFromString("showSettings"))
-        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "PrayBar Settings" && $0.isVisible })
+        let window = try XCTUnwrap(app.settingsWindow)
+        XCTAssertFalse(window.isVisible)
         defer { window.close(); app.panel?.close() }
         let view = try XCTUnwrap((window.contentView as? NSHostingView<SettingsView>)?.rootView)
         let selection = view.form.notificationSelection
@@ -162,7 +163,7 @@ extension PanelReminderTests {
         let entered = expectation(description: "Queue read is still in flight at Quit")
         center.onHold = { entered.fulfill() }
         let controller = client(center)
-        let app = AppController(store: store, notifications: controller)
+        let app = AppController(store: store, notifications: controller).offscreen()
         app.loadTimetable()
         app.togglePanel()
         let panel = try XCTUnwrap(app.panel)
@@ -171,19 +172,18 @@ extension PanelReminderTests {
         XCTAssertTrue(panel.isOpen)
         XCTAssertEqual(app.applicationShouldTerminate(NSApp), .terminateLater)
         XCTAssertFalse(panel.isOpen)
-        XCTAssertTrue(panel.monitors.isEmpty)
-        XCTAssertTrue(panel.observers.isEmpty)
+        XCTAssertNil(panel.bar.panel, "The window is released on close")
         center.release()
         await controller.work?.value
     }
     func testOnSwitchAlwaysDisablesUndeterminedOrDeniedPermission() async throws {
         for access in [UNAuthorizationStatus.notDetermined, .denied] {
             let (_, panel, service, center, store) = try await openSession(options: .init(atPrayer: true), access: access)
-            XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Int, 1)
+            XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Bool, true)
             XCTAssertEqual(panel.view.notificationSettings.isHidden, access != .denied)
             if access == .denied {
                 var opened = false
-                panel.view.notificationSettings.invoke = { opened = true }
+                panel.view.notificationSettings.onPress = { opened = true }
                 XCTAssertTrue(panel.view.notificationSettings.accessibilityPerformPress())
                 XCTAssertTrue(opened)
                 XCTAssertTrue(try XCTUnwrap(store.loadPreferences()).notifications.isEnabled)
@@ -200,7 +200,7 @@ extension PanelReminderTests {
     func testUndeterminedSettingsCaptionUsesSaveInstructions() async throws {
         let (app, _, _, _, _) = try await openSession(options: .init(atPrayer: true), access: .notDetermined)
         app.perform(NSSelectorFromString("showSettings"))
-        let window = try XCTUnwrap(NSApp.windows.first { $0.title == "PrayBar Settings" && $0.isVisible })
+        let window = try XCTUnwrap(app.settingsWindow)
         defer { window.close() }
         let view = try XCTUnwrap((window.contentView as? NSHostingView<SettingsView>)?.rootView)
         XCTAssertEqual(view.form.notificationStatus, "Choose Save in Settings to allow notifications.")
@@ -254,7 +254,7 @@ extension PanelReminderTests {
         let store = PreferenceStore(defaults: defaults)
         store.save(Preferences())
         store.save(LocationFix(point: .init(latitude: 31.95, longitude: 35.93), acquiredAt: Date(), timeZoneIdentifier: TimeZone.current.identifier))
-        let app = AppController(store: store, notifications: client(MovingCenter()))
+        let app = AppController(store: store, notifications: client(MovingCenter())).offscreen()
         app.loadTimetable()
         var reads = 0
         app.location.accessIsBlocked = { reads += 1; return false }
@@ -269,10 +269,10 @@ extension PanelReminderTests {
 extension PanelReminderTests {
     func testExternalNotificationGrantRecoversOnNonactivatingPanelOpen() async throws {
         let (app, panel, controller, center, _) = try await openSession(options: .init(atPrayer: true), access: .denied)
-        XCTAssertTrue(panel.window.styleMask.contains(.nonactivatingPanel))
+        XCTAssertTrue(panel.bar.panel?.styleMask.contains(.nonactivatingPanel) == true)
         XCTAssertEqual(panel.view.state?.notifications, .denied)
         XCTAssertTrue(center.queued.isEmpty)
-        panel.view.notificationSettings.invoke = { panel.close() }
+        panel.view.notificationSettings.onPress = { panel.close() }
         XCTAssertTrue(panel.view.notificationSettings.accessibilityPerformPress())
         center.access = .authorized
         let read = expectation(description: "The normal reconciliation reads the queue after the external grant")
@@ -316,14 +316,17 @@ extension PanelReminderTests {
             center.now = Date()
             let controller = client(center)
             let timer = UpdateScheduler()
-            let app = AppController(store: store, notifications: controller, locationRetry: timer)
+            let app = AppController(store: store, notifications: controller, locationRetry: timer).offscreen()
             defer { timer.cancel(); app.panel?.close() }
-            app.loadTimetable()
+            // As loadTimetable, but Location Services read as off, so no lookup reaches Core Location.
+            app.useLocation(LocationProvider(cache: store.loadFix(), servicesEnabled: { false }))
+            app.location.observeZone(.current)
+            app.update()
             let id = try XCTUnwrap(app.location.beginLookup(in: .current))
             app.location.receive(CLError(.denied), for: id)
             app.togglePanel()
             let panel = try XCTUnwrap(app.panel)
-            panel.view.location.invoke = { panel.close() }
+            panel.view.location.onPress = { panel.close() }
             XCTAssertTrue(panel.view.location.accessibilityPerformPress())
             var permissionReads = 0
             app.location.accessIsBlocked = { permissionReads += 1; return false }
@@ -335,34 +338,24 @@ extension PanelReminderTests {
             XCTAssertEqual(panel.view.state?.times.allSatisfy { $0 == "—" }, !hasSavedPlace)
             XCTAssertEqual(center.queued.isEmpty, !hasSavedPlace)
 
-            let children = try XCTUnwrap(panel.view.accessibilityChildren() as? [NSView])
-            let retry = try XCTUnwrap(children.compactMap { $0 as? PanelAction }.first { $0.accessibilityLabel() == "Try Again to refresh location" })
-            XCTAssertTrue(children.contains(panel.view.location))
+            let retry = panel.view.retry
+            XCTAssertFalse(retry.isHidden)
+            XCTAssertEqual(retry.accessibilityLabel(), "Try Again to refresh location")
             XCTAssertTrue(panel.view.location.accessibilityLabel()?.contains("Settings") == true)
-            XCTAssertEqual(retry.action, NSSelectorFromString("refreshLocation"))
-            XCTAssertTrue(retry.target === app)
-            // Exercise the wired selector with a controlled reading instead of asking Core Location.
-            let receiver = TestLocationReceiver {
-                guard let attempt = app.location.beginLookup(in: .current) else { return XCTFail("Retry did not start") }
-                app.location.receive([CLLocation(latitude: fix.point.latitude, longitude: fix.point.longitude)], for: attempt, now: Date())
-            }
-            retry.target = receiver
+            // Try Again starts a lookup; Location Services read as off here, so it ends at once.
             XCTAssertTrue(retry.accessibilityPerformPress())
+            XCTAssertEqual(app.location.state.failure, "Location Services are disabled.")
+            // Then a controlled reading instead of asking Core Location.
+            let attempt = try XCTUnwrap(app.location.beginLookup(in: .current))
+            app.location.receive([CLLocation(latitude: fix.point.latitude, longitude: fix.point.longitude)], for: attempt, now: Date())
             await controller.work?.value
-            XCTAssertEqual(receiver.requests, 1)
             XCTAssertNotNil(app.snapshot?.today)
             XCTAssertFalse(center.queued.isEmpty)
-            XCTAssertFalse(panel.view.accessibilityChildren()?.contains { ($0 as? PanelAction) === retry } == true)
+            XCTAssertTrue(panel.view.retry.isHidden)
         }
     }
 }
 
-@MainActor private final class TestLocationReceiver: NSObject {
-    private let read: () -> Void
-    private(set) var requests = 0
-    init(read: @escaping () -> Void) { self.read = read }
-    @objc func refreshLocation() { requests += 1; read() }
-}
 @MainActor private final class MovingCenter: PrayerNotificationCenter {
     enum Call: Equatable { case authorization, permission, read, add, remove }
     var now = Date()

@@ -266,7 +266,7 @@ final class AppIntegrationTests: XCTestCase {
         let home = LocationFix(point: point, acquiredAt: now, timeZoneIdentifier: zone.identifier)
         let provider = LocationProvider(cache: home)
         let notifications = NotificationController(center: center, defaults: settings, now: { now })
-        let app = AppController(store: store, notifications: notifications)
+        let app = AppController(store: store, notifications: notifications).offscreen()
         app.useLocation(provider)
         app.menuWillOpen(app.menu) // Delegate only. No status item, window, app launch or menu tracking.
         await notifications.work?.value
@@ -321,7 +321,7 @@ final class AppIntegrationTests: XCTestCase {
         let cache = LocationFix(point: point, acquiredAt: Date(), timeZoneIdentifier: oldZone)
         var attempts = 0
         let provider = LocationProvider(cache: cache, servicesEnabled: { attempts += 1; return false })
-        let app = AppController(store: store, locationRetry: scheduler)
+        let app = AppController(store: store, locationRetry: scheduler).offscreen()
         app.useLocation(provider)
         provider.observeZone(.current)
         app.displayDidSleep()
@@ -347,7 +347,7 @@ final class AppIntegrationTests: XCTestCase {
         store.save(prefs)
         let config = try XCTUnwrap(prefs.inputs(cache: nil, systemTimeZone: .current))
         let before = ISO8601DateFormatter().date(from: "2026-11-30T10:59:59Z")!
-        let app = AppController(store: store)
+        let app = AppController(store: store).offscreen()
         app.useLocation(LocationProvider(cache: nil))
         app.menuWillOpen(app.menu)
         let action = try XCTUnwrap(app.menu.item(withTitle: "Settings…"))
@@ -422,7 +422,7 @@ final class AppIntegrationTests: XCTestCase {
         var prefs = Preferences(); prefs.notifications = options
         store.save(prefs)
         let controller = NotificationController(center: center, defaults: settings, now: { now })
-        let app = AppController(store: store, notifications: controller)
+        let app = AppController(store: store, notifications: controller).offscreen()
         let old = LocationFix(point: point, acquiredAt: now.addingTimeInterval(-90000), timeZoneIdentifier: TimeZone.current.identifier)
         app.useLocation(LocationProvider(cache: old, servicesEnabled: { false }))
         app.update(now: now, refreshNotifications: true, requestNotificationPermission: true)

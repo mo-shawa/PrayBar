@@ -1,5 +1,5 @@
 import SwiftUI
-import ServiceManagement
+import BarKit
 import PrayBarCore
 import Adhan
 
@@ -61,7 +61,7 @@ struct SettingsView: View {
         self.checkForUpdates = checkForUpdates
         _latitude = State(initialValue: preferences.manualPoint.map { String($0.latitude) } ?? "")
         _longitude = State(initialValue: preferences.manualPoint.map { String($0.longitude) } ?? "")
-        _launchAtLogin = State(initialValue: [.enabled, .requiresApproval].contains(SMAppService.mainApp.status))
+        _launchAtLogin = State(initialValue: [.enabled, .requiresApproval].contains(BarLoginItem.status))
         self.save = save; self.close = close
         self.refresh = refresh
         self.context = context
@@ -123,9 +123,9 @@ struct SettingsView: View {
                         Text("Next prayer and countdown").tag(DisplayMode.countdown)
                     }
                     Toggle("Launch at login", isOn: $launchAtLogin)
-                    if SMAppService.mainApp.status == .requiresApproval {
+                    if BarLoginItem.status == .requiresApproval {
                         Text("Login launch needs approval in System Settings.").font(.caption)
-                        Button("Open Login Items Settings…") { SMAppService.openSystemSettingsLoginItems() }
+                        Button("Open Login Items Settings…") { BarLoginItem.openSettings() }
                     }
                 }
             }
