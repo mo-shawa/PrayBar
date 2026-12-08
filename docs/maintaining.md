@@ -4,7 +4,7 @@ Notes for working on PrayBar itself. For what the app does, see the [README](../
 
 ## Building
 
-Use Xcode 16 or later (Swift 6). Open `PrayBar.xcodeproj` and run the **PrayBar** scheme on **My Mac**, or from the command line:
+Use Xcode 27 or later. The panel uses a status item API from the macOS 27 SDK. The app can still run on macOS 13 and later. Open `PrayBar.xcodeproj` and run the **PrayBar** scheme on **My Mac**, or from the command line:
 
 ```sh
 swift test -c release --force-resolved-versions
@@ -43,7 +43,7 @@ git tag v1.0.2
 git push origin v1.0.2
 ```
 
-The tag sets the app's version. The release workflow signs and notarizes the app, checks it with Gatekeeper, builds the DMG and its checksum, and publishes the GitHub release. praybar.com always links to the latest `PrayBar.dmg`. Running the **Release** workflow by hand on `main` does a dry run without publishing, and published releases are never overwritten. A retry can replace assets on an unpublished draft.
+The tag sets the app's version. The release workflow signs and notarizes the app, checks it with Gatekeeper, builds the DMG and its checksum, and publishes both files on the GitHub release. Running the **Release** workflow by hand on `main` does a dry run without publishing, and published releases are never overwritten. A retry can replace assets on an unpublished draft.
 
 The workflow uses a `release` environment, limited to `main` and `v*` tags, with these secrets: `SIGNING_CERTIFICATE_P12` (the password-protected Developer ID certificate, base64-encoded), `SIGNING_CERTIFICATE_PASSWORD`, `APPLE_ID` and `NOTARIZATION_PASSWORD`. Its variables are `APPLE_TEAM_ID` and `SIGNING_IDENTITY`. Pull request checks never get the signing secrets.
 

@@ -23,14 +23,14 @@ PrayBar keeps your next prayer and the time left in the menu bar, where you'll s
 
 Times are worked out on your Mac with [Adhan](https://github.com/batoulapps/adhan-swift), so PrayBar works without an internet connection. It has no account and no analytics, and the app isn't allowed to use the network at all. macOS's own Location Services may go online to find you if you let it.
 
-It's light, too. Measured over ten minutes on an M1 Pro, version 1.0 averaged about 0.01% CPU and 11.5 MB of memory. [How that was measured](https://praybar.com/performance/).
+It's light, too. Measured over ten minutes on an M1 Pro, version 1.0 averaged about 0.01% CPU and 11.5 MiB of memory. [How that was measured](https://praybar.com/performance/).
 
 PrayBar needs macOS 13 or later on an Apple Silicon Mac.
 
 ## More detail
 
 - [How PrayBar works](docs/how-it-works.md): installing, location and travel, reminders, matching a mosque, and the edge cases near the poles.
-- [Building, measuring and releasing](docs/maintaining.md): build it yourself in Xcode 16 or later (no paid developer account needed), run the tests, and see how releases are made.
+- [Building, measuring and releasing](docs/maintaining.md): build it yourself in Xcode 27 or later (no paid developer account needed), run the tests, and see how releases are made.
 
 ## License
 
