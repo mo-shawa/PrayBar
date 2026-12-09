@@ -62,7 +62,7 @@ final class PrayerPanel {
 @MainActor
 final class PrayerPage {
     let column: BarColumn
-    let header = BarHeader(title: "Prayer times")
+    let header = BarHeader(title: "Prayer Times")
     let card = PrayerCard(width: BarMetrics.contentWidth)
     /// One row, one action: what it does depends on the place (`LocationAction`), named at its trailing edge.
     let location = BarRow(title: "", leading: .symbol("location.fill"), trailing: .value(""))

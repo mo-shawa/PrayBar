@@ -5,6 +5,7 @@
 import AppKit
 import Carbon
 import CoreGraphics
+import Foundation
 import Carbon.HIToolbox
 import QuartzCore
 import ServiceManagement
@@ -31,23 +32,31 @@ public enum BarMetrics {
   public static let padding: CoreFoundation::CGFloat
   public static let contentWidth: CoreFoundation::CGFloat
   public static let inset: CoreFoundation::CGFloat
+  public static let topPadding: CoreFoundation::CGFloat
+  public static let bottomPadding: CoreFoundation::CGFloat
   public static let pillRadius: CoreFoundation::CGFloat
   public static let anchorGap: CoreFoundation::CGFloat
+  public static let highlightOutset: CoreFoundation::CGFloat
   public static let screenMargin: CoreFoundation::CGFloat
   public static let shadowInsets: BarKit::BarInsets
   public static let rowHeight: CoreFoundation::CGFloat
+  public static let controlRowHeight: CoreFoundation::CGFloat
+  public static let headerHeight: CoreFoundation::CGFloat
   public static let iconSize: CoreFoundation::CGFloat
   public static let iconGap: CoreFoundation::CGFloat
   public static let titleInsetWithIcon: CoreFoundation::CGFloat
   public static let dividerHeight: CoreFoundation::CGFloat
+  public static let dividerThickness: CoreFoundation::CGFloat
   public static let sectionTitleHeight: CoreFoundation::CGFloat
   public static let footerHintMinHeight: CoreFoundation::CGFloat
   public static let updateProgressWidth: CoreFoundation::CGFloat
+  public static let chevronInset: CoreFoundation::CGFloat
   public static let titleSize: CoreFoundation::CGFloat
   public static let valueSize: CoreFoundation::CGFloat
   public static let footnoteSize: CoreFoundation::CGFloat
   public static let symbolSize: CoreFoundation::CGFloat
   public static let labelHeight: CoreFoundation::CGFloat
+  public static let labelPadding: CoreFoundation::CGFloat
   public static let textMinimumWidth: CoreFoundation::CGFloat
   public static let dividerOpacity: CoreFoundation::CGFloat
   public static let hoverOpacity: CoreFoundation::CGFloat
@@ -64,6 +73,10 @@ public enum BarMetrics {
   public static let stepperValueWidth: CoreFoundation::CGFloat
   public static let controlSymbolSize: CoreFoundation::CGFloat
   public static let sliderHeight: CoreFoundation::CGFloat
+  public static let sliderTrackHeight: CoreFoundation::CGFloat
+  public static let sliderTrackOpacity: CoreFoundation::CGFloat
+  public static let sliderKnobWidth: CoreFoundation::CGFloat
+  public static let sliderKnobHeight: CoreFoundation::CGFloat
   public static let sliderKeyStep: Swift::Double
   public static let groupGap: CoreFoundation::CGFloat
   public static let groupTrailingGap: CoreFoundation::CGFloat
@@ -83,12 +96,9 @@ public enum BarMetrics {
 }
 public struct BarMotion : Swift::Equatable, Swift::Sendable {
   public enum Timing : Swift::Equatable, Swift::Sendable {
-    case linear, easeIn, easeOut, easeInEaseOut
+    case linear
+    case spring(dampingRatio: Swift::Double, frequency: Swift::Double)
     public static func == (a: BarKit::BarMotion.BarKit::Timing, b: BarKit::BarMotion.BarKit::Timing) -> Swift::Bool
-    public func hash(into hasher: inout Swift::Hasher)
-    public var hashValue: Swift::Int {
-      get
-    }
   }
   public struct Curve : Swift::Equatable, Swift::Sendable {
     public let duration: Swift::Double
@@ -96,11 +106,13 @@ public struct BarMotion : Swift::Equatable, Swift::Sendable {
     public var isInstant: Swift::Bool {
       get
     }
+    public func progress(at time: Swift::Double) -> Swift::Double
     public static func == (a: BarKit::BarMotion.BarKit::Curve, b: BarKit::BarMotion.BarKit::Curve) -> Swift::Bool
   }
   public let open: BarKit::BarMotion.BarKit::Curve
   public let close: BarKit::BarMotion.BarKit::Curve
   public let resize: BarKit::BarMotion.BarKit::Curve
+  public let reveal: BarKit::BarMotion.BarKit::Curve
   public let openTravel: Swift::Double
   public static let standard: BarKit::BarMotion
   public func resolved(reduceMotion: Swift::Bool) -> BarKit::BarMotion
@@ -126,6 +138,7 @@ public enum BarPlacement {
   public static func maxSurfaceHeight(surfaceTop: CoreFoundation::CGFloat, screen: BarKit::BarScreen) -> CoreFoundation::CGFloat
   public static func frame(item: CoreFoundation::CGRect, screen: BarKit::BarScreen, barBottom: CoreFoundation::CGFloat, surfaceHeight: CoreFoundation::CGFloat) -> CoreFoundation::CGRect
   public static func resized(window: CoreFoundation::CGRect, surfaceHeight: CoreFoundation::CGFloat, screen: BarKit::BarScreen) -> CoreFoundation::CGRect
+  public static func following(window: CoreFoundation::CGRect, item: CoreFoundation::CGRect, screen: BarKit::BarScreen) -> CoreFoundation::CGRect
   public static func surface(inWindow window: CoreFoundation::CGRect) -> CoreFoundation::CGRect
 }
 public struct BarShortcut : Swift::Hashable, Swift::Sendable {
@@ -540,7 +553,7 @@ extension BarKit::BarPanelController : @_Concurrency::MainActor AppKit::NSStatus
     get
     set
   }
-  @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, trailing: BarKit::BarRow.BarKit::Trailing = .none, weight: AppKit::NSFont.AppKit::Weight = .regular, onPress: (() -> Swift::Void)? = nil)
+  @_Concurrency::MainActor convenience public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, trailing: BarKit::BarRow.BarKit::Trailing = .none, weight: AppKit::NSFont.AppKit::Weight = .regular, onPress: (() -> Swift::Void)? = nil)
   @_Concurrency::MainActor @objc override dynamic public var isFlipped: Swift::Bool {
     @objc get
   }
@@ -575,7 +588,7 @@ extension BarKit::BarPanelController : @_Concurrency::MainActor AppKit::NSStatus
 extension BarKit::BarRow {
   @_Concurrency::MainActor public static func back(_ title: Swift::String, onPress: (() -> Swift::Void)? = nil) -> BarKit::BarRow
 }
-@objc @_Concurrency::MainActor final public class BarSwitchRow : BarKit::BarRow {
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarSwitchRow : BarKit::BarRow {
   @_Concurrency::MainActor final public let toggle: AppKit::NSSwitch
   @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, weight: AppKit::NSFont.AppKit::Weight = .regular, isOn: Swift::Bool = false, onToggle: @escaping (Swift::Bool) -> Swift::Void)
   @_Concurrency::MainActor final public var isOn: Swift::Bool {
@@ -641,7 +654,7 @@ extension BarKit::BarRow {
   @_Concurrency::MainActor final public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
   @objc deinit
 }
-@objc @_Concurrency::MainActor final public class BarShortcutRow : BarKit::BarRow {
+@objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarShortcutRow : BarKit::BarRow {
   @_Concurrency::MainActor final public let hotKey: BarKit::BarHotKey
   @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, hotKey: BarKit::BarHotKey, onChange: @escaping (BarKit::BarShortcut?) -> Swift::Void)
   @objc isolated deinit
@@ -680,6 +693,8 @@ extension BarKit::BarRow {
   }
   @_Concurrency::MainActor final public func activateFromKeyboard()
   @_Concurrency::MainActor final public func barKeyDown(_ event: AppKit::NSEvent) -> Swift::Bool
+  @_Concurrency::MainActor @objc override final public func accessibilityPerformIncrement() -> Swift::Bool
+  @_Concurrency::MainActor @objc override final public func accessibilityPerformDecrement() -> Swift::Bool
   @objc deinit
 }
 @objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor public class BarStack : BarKit::BarFlippedView {
@@ -734,6 +749,7 @@ extension BarKit::BarRow {
     case headline
     case value
     case footnote
+    case sectionTitle
     public static func == (a: BarKit::BarText.BarKit::Style, b: BarKit::BarText.BarKit::Style) -> Swift::Bool
     public func hash(into hasher: inout Swift::Hasher)
     public var hashValue: Swift::Int {
@@ -741,6 +757,7 @@ extension BarKit::BarRow {
     }
   }
   @_Concurrency::MainActor public static func label(_ text: Swift::String = "", style: BarKit::BarText.BarKit::Style, alignment: AppKit::NSTextAlignment = .left) -> AppKit::NSTextField
+  @_Concurrency::MainActor public static func lineHeight(_ field: AppKit::NSTextField) -> CoreFoundation::CGFloat
   @_Concurrency::MainActor public static func label(_ text: Swift::String = "", size: CoreFoundation::CGFloat = BarMetrics.titleSize, weight: AppKit::NSFont.AppKit::Weight = .regular, secondary: Swift::Bool = false, digits: Swift::Bool = false, alignment: AppKit::NSTextAlignment = .left) -> AppKit::NSTextField
   @_Concurrency::MainActor public static func font(size: CoreFoundation::CGFloat, weight: AppKit::NSFont.AppKit::Weight = .regular, digits: Swift::Bool = false) -> AppKit::NSFont
   @_Concurrency::MainActor public static func symbol(_ name: Swift::String, size: CoreFoundation::CGFloat = BarMetrics.symbolSize, weight: AppKit::NSFont.AppKit::Weight = .regular) -> AppKit::NSImage?
@@ -792,7 +809,6 @@ extension AppKit::NSView {
   @_Concurrency::MainActor final public func activateFromKeyboard()
   @objc deinit
 }
-extension BarKit::BarMotion.BarKit::Timing : Swift::Hashable {}
 extension BarKit::BarHotKey : Swift::Sendable {}
 extension BarKit::BarIcon : Swift::Sendable {}
 extension BarKit::BarItemPress : Swift::Hashable {}

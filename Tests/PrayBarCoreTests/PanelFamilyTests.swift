@@ -38,10 +38,10 @@ final class PanelFamilyTests: XCTestCase {
         XCTAssertFalse(blocked.retry.isHidden)
         XCTAssertFalse(blocked.notificationSettings.isHidden)
         XCTAssertEqual(blocked.location.accessibilityValue() as? String, "Settings…")
-        XCTAssertEqual(blocked.notifications.text, "Notifications blocked")
+        XCTAssertEqual(blocked.notifications.text, "Notifications Blocked")
         XCTAssertEqual(page(PanelFixture.travelLookup.state()).location.isEnabled, false, "Nothing to do while locating")
         XCTAssertEqual(page(PanelFixture.mosquePaused.state()).location.accessibilityValue() as? String, "Use Here")
-        XCTAssertEqual(page(PanelFixture.matched.state()).header.titleField.stringValue, "Mosque times")
+        XCTAssertEqual(page(PanelFixture.matched.state()).header.titleField.stringValue, "Mosque Times")
     }
 
     @MainActor func testKeyboardReachesEveryActionInReadingOrder() throws {

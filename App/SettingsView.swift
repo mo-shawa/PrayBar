@@ -122,7 +122,7 @@ struct SettingsView: View {
                         Text("Next prayer and clock time").tag(DisplayMode.clock)
                         Text("Next prayer and countdown").tag(DisplayMode.countdown)
                     }
-                    Toggle("Launch at login", isOn: $launchAtLogin)
+                    Toggle("Open at Login", isOn: $launchAtLogin)
                     if BarLoginItem.status == .requiresApproval {
                         Text("Login launch needs approval in System Settings.").font(.caption)
                         Button("Open Login Items Settings…") { BarLoginItem.openSettings() }

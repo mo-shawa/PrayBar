@@ -22,7 +22,7 @@ struct PanelPlace: Equatable {
         let city = activeZone?.identifier.split(separator: "/").last?.replacingOccurrences(of: "_", with: " ") ?? "Location"
         let place = manual && !preferences.locationLabel.isEmpty ? preferences.locationLabel : city
         if preferences.validationError != nil {
-            return Self(title: "Check settings", detail: "", symbol: "exclamationmark.circle", action: .edit,
+            return Self(title: "Check Settings", detail: "", symbol: "exclamationmark.circle", action: .edit,
                         explanation: preferences.validationError ?? "")
         }
         if !manual, let fix = location.cache, fix.requirement == .confirmZone,
@@ -31,29 +31,29 @@ struct PanelPlace: Equatable {
                         explanation: "Use \(zone.identifier) for the new location at \(fix.point.latitude), \(fix.point.longitude).", confirmation: fix)
         }
         if case let .paused(home) = mosque, manual || (!blocked && location.failure == nil && location.activeID == nil) {
-            return Self(title: place, detail: " · mosque times paused", symbol: "pause.circle", action: .useHere,
+            return Self(title: place, detail: " · Mosque Times Paused", symbol: "pause.circle", action: .useHere,
                         explanation: "Using calculated times for \(place). Mosque times are saved for \(home).")
         }
         if manual {
-            return Self(title: place, detail: " · manual", symbol: "location.fill", action: .edit,
+            return Self(title: place, detail: " · Manual", symbol: "location.fill", action: .edit,
                         explanation: "Manual location: \(place). Edit coordinates in Settings.")
         }
         let waiting = location.cache.map { !$0.isUsable(in: zone) } == true
         if blocked {
             let detail = !waiting && location.cache != nil ? " · \(place)" : ""
-            return Self(title: "Check location", detail: detail, symbol: "location.slash", action: .allow,
+            return Self(title: "Check Location", detail: detail, symbol: "location.slash", action: .allow,
                         explanation: location.guidance(zone: zone, now: now) + " Allow location in System Settings, then choose Try Again.")
         }
         if location.activeID != nil {
-            return Self(title: "Finding location…", detail: "", symbol: "location", action: .waiting,
+            return Self(title: "Finding Location…", detail: "", symbol: "location", action: .waiting,
                         explanation: waiting ? "Checking the new time zone. Times and reminders are paused." : location.guidance(zone: zone, now: now))
         }
         if waiting {
-            return Self(title: "Time zone changed", detail: "", symbol: "location.slash", action: .retry,
+            return Self(title: "Time Zone Changed", detail: "", symbol: "location.slash", action: .retry,
                         explanation: "Times and reminders are paused. PrayBar will try again while your Mac is awake.")
         }
         guard let fix = location.cache else {
-            return Self(title: "Location needed", detail: "", symbol: "location.slash", action: .retry, explanation: location.guidance(zone: zone, now: now))
+            return Self(title: "Location Needed", detail: "", symbol: "location.slash", action: .retry, explanation: location.guidance(zone: zone, now: now))
         }
         let stamp = clock(fix.acquiredAt)
         if location.failure != nil {
@@ -72,9 +72,9 @@ enum PanelNotifications: Equatable {
     var title: String {
         switch self {
         case .off, .on, .checkingLocation: return "Notifications"
-        case .denied: return "Notifications blocked"
-        case .paused: return "Reminders paused"
-        case .failed: return "Reminder error"
+        case .denied: return "Notifications Blocked"
+        case .paused: return "Reminders Paused"
+        case .failed: return "Reminder Error"
         }
     }
     var detail: String {
@@ -139,7 +139,7 @@ struct PanelState: Equatable {
             unavailable = locationTitle(waiting: waiting, blocked: place.action == .allow, locating: place.action == .waiting)
         }
         else { unavailable = "Times unavailable" }
-        return Self(heading: mosque == .matched ? "Mosque times" : "Prayer times",
+        return Self(heading: mosque == .matched ? "Mosque Times" : "Prayer Times",
                     date: relative + date(civilDay), name: next?.stop.title ?? unavailable,
                     countdown: next.map { countdown(to: $0, now: now) } ?? (waiting ? "Times paused" : "Check settings"),
                     clock: next.flatMap { TimetableStop.timeline.firstIndex(of: $0.stop) }.map { times[$0] } ?? "—", stop: next?.stop,

@@ -95,14 +95,17 @@ private final class DayLine: CardPart {
     var next: Int?
     var progress = 0.0
 
+    /// One column per stop; the track runs between the first and last columns' centres.
+    private var column: CGFloat { bounds.width / CGFloat(TimetableStop.timeline.count) }
+
     override func draw(_ dirtyRect: NSRect) {
-        let track = NSRect(x: 23, y: 21.5, width: 230, height: 2)
+        let track = NSRect(x: column / 2, y: 21.5, width: bounds.width - column, height: 2)
         PanelColor.track.setFill()
         NSBezierPath(roundedRect: track, xRadius: 1, yRadius: 1).fill()
         PanelColor.blue.withAlphaComponent(0.55).setFill()
         NSRect(x: track.minX, y: track.minY, width: track.width * progress, height: 2).fill()
         for i in TimetableStop.timeline.indices {
-            let dot = NSRect(x: 19.5 + 46 * CGFloat(i), y: 19, width: 7, height: 7)
+            let dot = NSRect(x: column / 2 - 3.5 + column * CGFloat(i), y: 19, width: 7, height: 7)
             let active = next == i
             let past = next.map { i < $0 } ?? false
             if active {
@@ -124,8 +127,10 @@ private final class StopView: CardPart {
     let name = CardLabel(NSRect(x: 0, y: 0, width: 46, height: 14), size: 11, alignment: .center)
     let clock = CardLabel(NSRect(x: 0, y: 31, width: 46, height: 15), size: 12, alignment: .center)
 
-    convenience init(index: Int) {
-        self.init(frame: NSRect(x: CGFloat(index) * 46, y: 0, width: 46, height: 46))
+    convenience init(index: Int, width: CGFloat) {
+        self.init(frame: NSRect(x: CGFloat(index) * width, y: 0, width: width, height: 46))
+        name.frame.size.width = width
+        clock.frame.size.width = width
         addSubview(name)
         addSubview(clock)
         setAccessibilityElement(true)
@@ -134,17 +139,22 @@ private final class StopView: CardPart {
 }
 
 /// The next prayer, its disc, countdown and clock, over the day's six stops. PrayBar's own part, shown
-/// inside a `BarGroup`; it draws no background of its own.
+/// inside a `BarGroup`; it draws no background of its own. Its content sits on the family's text
+/// edges, 14 from the glass: the disc on the leading one, the clock's text on the trailing one.
 final class PrayerCard: BarFlippedView {
     static let height: CGFloat = 114
+    /// The card's content column: a row's width less the family's text inset on each side.
+    private static let content = BarMetrics.contentWidth - BarMetrics.inset * 2
 
-    private let summary = CardPart(6, 10, 276, 35)
-    private let disc = Disc(6, 2.5, 30, 30)
-    private let name = CardLabel(NSRect(x: 46, y: 0, width: 138, height: 19), size: 15)
-    private let countdown = CardLabel(NSRect(x: 46, y: 19, width: 138, height: 16), size: 12)
-    private let time = CardLabel(NSRect(x: 194, y: 2.5, width: 76, height: 30), size: 25, alignment: .right)
-    private let timeline = DayLine(6, 59, 276, 46)
-    private let stops = TimetableStop.timeline.indices.map(StopView.init)
+    private let summary = CardPart(BarMetrics.inset, 10, content, 35)
+    private let disc = Disc(0, 2.5, 30, 30)
+    private let name = CardLabel(NSRect(x: 40, y: 0, width: 138, height: 19), size: 15)
+    private let countdown = CardLabel(NSRect(x: 40, y: 19, width: 138, height: 16), size: 12)
+    private let time = CardLabel(NSRect(x: content - 86, y: 2.5, width: 86, height: 30), size: 25, alignment: .right)
+    private let timeline = DayLine(BarMetrics.inset, 59, content, 46)
+    private let stops = TimetableStop.timeline.indices.map {
+        StopView(index: $0, width: content / CGFloat(TimetableStop.timeline.count))
+    }
     private var state: PanelState?
 
     init(width: CGFloat) {

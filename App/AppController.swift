@@ -319,7 +319,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             let alert = NSAlert()
             alert.messageText = "Prayer times are ready"
             alert.informativeText = "Using \(preferences.locationMode.rawValue) location, \(preferences.method.label), and \(preferences.asr == .hanafi ? "Hanafi" : "Standard") Asr. You can change these choices in Settings at any time."
-            let launchAtLogin = NSButton(checkboxWithTitle: "Launch at login (recommended)", target: nil, action: nil)
+            let launchAtLogin = NSButton(checkboxWithTitle: "Open at Login (recommended)", target: nil, action: nil)
             launchAtLogin.state = self.launchesAtLogin ? .on : .off
             launchAtLogin.toolTip = "Keep prayer times and reminders available whenever you log in to your Mac."
             launchAtLogin.sizeToFit()
@@ -330,7 +330,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             let response = alert.runModal()
             if let error = self.setLaunchAtLogin(launchAtLogin.state == .on) {
                 let failure = NSAlert()
-                failure.messageText = "Launch at login could not be changed"
+                failure.messageText = "Open at Login could not be changed"
                 failure.informativeText = error
                 failure.addButton(withTitle: "View all settings…")
                 failure.runModal()
@@ -622,9 +622,9 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         switch BarLoginItem.setEnabled(enabled) {
         case .success: return nil
         case .failure(.registerFailed(let reason)), .failure(.unregisterFailed(let reason)):
-            return "Could not change launch at login: \(reason)"
+            return "Could not change Open at Login: \(reason)"
         // BarKit is a library-evolution binary, so its enums may gain cases.
-        @unknown default: return "Could not change launch at login."
+        @unknown default: return "Could not change Open at Login."
         }
     }
 

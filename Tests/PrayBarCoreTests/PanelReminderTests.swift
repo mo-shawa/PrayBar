@@ -39,7 +39,7 @@ extension PanelReminderTests {
         await controller.work?.value
         XCTAssertTrue(center.queued.isEmpty)
         XCTAssertTrue(controller.status.hasPrefix("Some reminders could not be scheduled"))
-        XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminder error") == true)
+        XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminder Error") == true)
         XCTAssertEqual(panel.view.notifications.accessibilityHelp(), controller.status)
         XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Bool, true)
     }
@@ -108,7 +108,7 @@ extension PanelReminderTests {
         XCTAssertEqual(app.lastTitle, "Prayer · Location needed")
         XCTAssertEqual(panel.view.state?.name, "Location needed")
         XCTAssertEqual(panel.view.state?.place.action, .allow)
-        XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminders paused") == true)
+        XCTAssertTrue(panel.view.notifications.accessibilityLabel()?.contains("Reminders Paused") == true)
         XCTAssertEqual(panel.view.notifications.accessibilityValue() as? Bool, true)
         blocked = false
         app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
@@ -210,7 +210,7 @@ extension PanelReminderTests {
         for failed in [false, true] {
             let (app, panel, service, center, store) = try await openSession(options: .init(atPrayer: failed, beforePrayer: !failed), refuseStarts: failed)
             defer { panel.close() }
-            XCTAssertEqual(panel.view.state?.notifications.title, failed ? "Reminder error" : "Notifications")
+            XCTAssertEqual(panel.view.state?.notifications.title, failed ? "Reminder Error" : "Notifications")
             let entered = expectation(description: "Replacement queue read held")
             center.hold = .read
             center.onHold = { entered.fulfill() }
