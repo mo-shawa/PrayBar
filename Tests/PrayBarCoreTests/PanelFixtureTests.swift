@@ -1,4 +1,5 @@
 import AppKit
+import BarKitTesting
 import XCTest
 @testable import PrayBarAppSupport
 @testable import PrayBarCore
@@ -139,9 +140,7 @@ final class PanelFixtureTests: XCTestCase {
     }
 
     func testMasterToggleRestoresTheSameRemindersAfterRelaunch() {
-        let name = "PrayBarTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = BarMemoryDefaults()
         for (start, advance) in [(true, true), (true, false), (false, true)] {
             var options = NotificationPreferences(atPrayer: start, beforePrayer: advance, reminderMinutes: 31)
             PreferenceStore(defaults: defaults).toggleNotifications(in: &options)

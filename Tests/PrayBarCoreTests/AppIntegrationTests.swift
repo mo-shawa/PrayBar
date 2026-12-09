@@ -1,6 +1,7 @@
 import AppKit
 import CoreLocation
 import UserNotifications
+import BarKitTesting
 import XCTest
 @testable import PrayBarCore
 @testable import PrayBarAppSupport
@@ -52,12 +53,8 @@ final class AppIntegrationTests: XCTestCase {
     private let options = NotificationPreferences(atPrayer: true, beforePrayer: true)
     private let point = GeoPoint(latitude: 31.95, longitude: 35.93)
 
-    private func defaults() -> UserDefaults {
-        let name = "PrayBarTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
-        return defaults
-    }
+    /// In memory: a real suite would leave a plist in ~/Library/Preferences on every run.
+    private func defaults() -> UserDefaults { BarMemoryDefaults() }
 
     private func input(_ point: GeoPoint, zone: String = "Asia/Amman", dhuhr: Int = 0) -> ScheduleInputs {
         var offsets = PrayerOffsets(); offsets.dhuhr = dhuhr

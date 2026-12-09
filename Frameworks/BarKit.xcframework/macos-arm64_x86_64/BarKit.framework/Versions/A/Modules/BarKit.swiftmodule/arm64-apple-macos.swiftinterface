@@ -36,7 +36,6 @@ public enum BarMetrics {
   public static let bottomPadding: CoreFoundation::CGFloat
   public static let pillRadius: CoreFoundation::CGFloat
   public static let anchorGap: CoreFoundation::CGFloat
-  public static let highlightOutset: CoreFoundation::CGFloat
   public static let screenMargin: CoreFoundation::CGFloat
   public static let shadowInsets: BarKit::BarInsets
   public static let rowHeight: CoreFoundation::CGFloat
@@ -57,6 +56,7 @@ public enum BarMetrics {
   public static let symbolSize: CoreFoundation::CGFloat
   public static let labelHeight: CoreFoundation::CGFloat
   public static let labelPadding: CoreFoundation::CGFloat
+  public static let paragraphGap: CoreFoundation::CGFloat
   public static let textMinimumWidth: CoreFoundation::CGFloat
   public static let dividerOpacity: CoreFoundation::CGFloat
   public static let hoverOpacity: CoreFoundation::CGFloat
@@ -80,6 +80,7 @@ public enum BarMetrics {
   public static let sliderKeyStep: Swift::Double
   public static let groupGap: CoreFoundation::CGFloat
   public static let groupTrailingGap: CoreFoundation::CGFloat
+  public static let blockGap: CoreFoundation::CGFloat
   public static let disclosureTurn: CoreFoundation::CGFloat
   public static let thumbnailHeight: CoreFoundation::CGFloat
   public static let thumbnailRadius: CoreFoundation::CGFloat
@@ -322,7 +323,7 @@ public enum BarCloseReason : Swift::Equatable, Swift::Sendable {
     set
   }
   @_Concurrency::MainActor final public var secondaryClickModifiers: AppKit::NSEvent.AppKit::ModifierFlags
-  @_Concurrency::MainActor public init(statusItem: BarKit::BarStatusItem?, accessibilityLabel: Swift::String? = nil)
+  @_Concurrency::MainActor convenience public init(statusItem: BarKit::BarStatusItem?, accessibilityLabel: Swift::String? = nil)
   @_Concurrency::MainActor final public func toggle()
   @_Concurrency::MainActor final public func open()
   @_Concurrency::MainActor final public func close()
@@ -347,7 +348,11 @@ extension BarKit::BarPanelController : @_Concurrency::MainActor AppKit::NSStatus
     get
     set
   }
-  @_Concurrency::MainActor public init(length: CoreFoundation::CGFloat = NSStatusItem.variableLength)
+  @_Concurrency::MainActor final public var toolTip: Swift::String? {
+    get
+    set
+  }
+  @_Concurrency::MainActor public init(length: CoreFoundation::CGFloat = NSStatusItem.variableLength, autosaveName: Swift::String? = nil, carryingPlaceFrom earlierNames: [Swift::String] = [])
   @_Concurrency::MainActor final public func setImage(_ image: AppKit::NSImage?)
   @_Concurrency::MainActor final public func setTitle(_ title: Swift::String)
   @_Concurrency::MainActor final public func setAccessibilityTitle(_ title: Swift::String)
@@ -380,6 +385,7 @@ extension BarKit::BarPanelController : @_Concurrency::MainActor AppKit::NSStatus
   @_Concurrency::MainActor public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, value: Swift::String? = nil, content: [AppKit::NSView], isExpanded: Swift::Bool = false, onToggle: ((Swift::Bool) -> Swift::Void)? = nil)
   @_Concurrency::MainActor final public func setValue(_ text: Swift::String)
   @_Concurrency::MainActor final public func setExpanded(_ expanded: Swift::Bool, animated: Swift::Bool = true)
+  @_Concurrency::MainActor @objc override final public func setFrameSize(_ newSize: Foundation::NSSize)
   @objc deinit
 }
 @objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarGroup : BarKit::BarStack {
@@ -795,9 +801,11 @@ extension AppKit::NSView {
   @_Concurrency::MainActor final public var onPress: () -> Swift::Void
   @_Concurrency::MainActor @objc override final public func acceptsFirstMouse(for event: AppKit::NSEvent?) -> Swift::Bool
   @_Concurrency::MainActor @objc override final public func draw(_ dirtyRect: Foundation::NSRect)
+  @_Concurrency::MainActor @objc override final public func setFrameSize(_ newSize: Foundation::NSSize)
   @_Concurrency::MainActor @objc override final public func updateTrackingAreas()
   @_Concurrency::MainActor @objc override final public func viewDidMoveToWindow()
   @_Concurrency::MainActor @objc override final public func mouseEntered(with event: AppKit::NSEvent)
+  @_Concurrency::MainActor @objc override final public func mouseMoved(with event: AppKit::NSEvent)
   @_Concurrency::MainActor @objc override final public func mouseExited(with event: AppKit::NSEvent)
   @_Concurrency::MainActor @objc override final public func mouseDown(with event: AppKit::NSEvent)
   @_Concurrency::MainActor @objc override final public func mouseUp(with event: AppKit::NSEvent)

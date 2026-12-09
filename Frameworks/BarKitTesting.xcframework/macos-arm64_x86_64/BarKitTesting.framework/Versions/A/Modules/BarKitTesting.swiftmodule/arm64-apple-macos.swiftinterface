@@ -4,6 +4,7 @@
 // swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.4.2
 import AppKit
 import BarKit
+import Foundation
 import Swift
 import _Concurrency
 import _StringProcessing
@@ -21,6 +22,25 @@ public struct BarFamilyIssue : Swift::Equatable, Swift::Sendable, Swift::CustomS
   @_Concurrency::MainActor public static func unlabelledControls(in view: AppKit::NSView) -> [BarKitTesting::BarFamilyIssue]
   @_Concurrency::MainActor public static func keyboardUnreachable(in view: AppKit::NSView) -> [BarKitTesting::BarFamilyIssue]
   @_Concurrency::MainActor public static func panelsAreBarKit(_ windows: [AppKit::NSWindow]) -> [BarKitTesting::BarFamilyIssue]
+}
+@objc @_inheritsConvenienceInitializers final public class BarMemoryDefaults : Foundation::UserDefaults, @unchecked Swift::Sendable {
+  final public var values: [Swift::String : Any] {
+    get
+  }
+  convenience public init(_ values: [Swift::String : Any] = [:])
+  @objc override final public func object(forKey key: Swift::String) -> Any?
+  @objc override final public func register(defaults registrationDictionary: [Swift::String : Any])
+  @objc override final public func set(_ value: Any?, forKey key: Swift::String)
+  @objc override final public func removeObject(forKey key: Swift::String)
+  @objc override final public func dictionaryRepresentation() -> [Swift::String : Any]
+  @objc override final public func removePersistentDomain(forName domainName: Swift::String)
+  @objc override final public func persistentDomain(forName domainName: Swift::String) -> [Swift::String : Any]?
+  @objc override final public func setPersistentDomain(_ domain: [Swift::String : Any], forName domainName: Swift::String)
+  @discardableResult
+  @objc override final public func synchronize() -> Swift::Bool
+  @available(macOS 10.9, *)
+  @objc override dynamic public init?(suiteName suitename: Swift::String?)
+  @objc deinit
 }
 @_Concurrency::MainActor public enum BarOffscreen {
   @_Concurrency::MainActor public static func use(_ controller: BarKit::BarPanelController, reduceMotion: Swift::Bool = false)

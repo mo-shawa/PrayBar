@@ -1,3 +1,4 @@
+import BarKitTesting
 import XCTest
 @testable import PrayBarCore
 
@@ -111,9 +112,7 @@ final class LocationAndPreferencesTests: XCTestCase {
     }
 
     func testPreferenceAndLocationPersistenceRoundTripAndMissingConfiguration() {
-        let name = "PrayBarTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = BarMemoryDefaults()
         let store = PreferenceStore(defaults: defaults)
         XCTAssertNil(store.loadPreferences())
         XCTAssertNil(store.loadFix())
@@ -130,9 +129,7 @@ final class LocationAndPreferencesTests: XCTestCase {
     }
 
     func testFreshLaunchWorksWithExplicitDefaultsAndOffersSettingsAfterFixOnlyOnce() {
-        let name = "PrayBarTests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = BarMemoryDefaults()
         let store = PreferenceStore(defaults: defaults)
         let preferences = store.startupPreferences()
         XCTAssertEqual(preferences.locationMode, .automatic)

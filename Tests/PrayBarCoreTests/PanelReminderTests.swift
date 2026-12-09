@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import CoreLocation
 import UserNotifications
+import BarKitTesting
 import XCTest
 @testable import PrayBarAppSupport
 @testable import PrayBarCore
@@ -9,8 +10,7 @@ import XCTest
 extension PanelReminderTests {
     private func openSession(options: NotificationPreferences = .init(), access: UNAuthorizationStatus = .authorized,
                              refuseStarts: Bool = false) async throws -> (AppController, PrayerPanel, NotificationController, MovingCenter, PreferenceStore) {
-        let suite = "PrayBarTests." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = BarMemoryDefaults()
         let store = PreferenceStore(defaults: defaults)
         var prefs = manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman")
         prefs.notifications = options
@@ -25,7 +25,6 @@ extension PanelReminderTests {
         addTeardownBlock { @MainActor in
             app.panel?.close()
             timer.cancel()
-            defaults.removePersistentDomain(forName: suite)
         }
         app.loadTimetable()
         await controller.work?.value
@@ -82,9 +81,7 @@ extension PanelReminderTests {
     }
 
     func testBlockedTravelAndPermissionRestorationOnActivationAndOpening() async throws {
-        let name = "PrayBarTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = BarMemoryDefaults()
         let store = PreferenceStore(defaults: defaults)
         var prefs = Preferences()
         prefs.notifications = .init(atPrayer: true)
@@ -153,9 +150,7 @@ extension PanelReminderTests {
         XCTAssertEqual(store.loadPreferences()?.notifications, selection.wrappedValue)
     }
     func testBeginningQuitDismissesPanelWhileQueueReadIsOutstanding() async throws {
-        let name = "PrayBarTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = BarMemoryDefaults()
         let store = PreferenceStore(defaults: defaults)
         store.save(manual(.init(latitude: 31.95, longitude: 35.93), zone: "Asia/Amman"))
         let center = MovingCenter()
@@ -248,9 +243,7 @@ extension PanelReminderTests {
     }
 
     func testHomeActivationsAndPanelOpenNeverReadLocationPermission() throws {
-        let suite = "PrayBarTests." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = BarMemoryDefaults()
         let store = PreferenceStore(defaults: defaults)
         store.save(Preferences())
         store.save(LocationFix(point: .init(latitude: 31.95, longitude: 35.93), acquiredAt: Date(), timeZoneIdentifier: TimeZone.current.identifier))
@@ -303,9 +296,7 @@ extension PanelReminderTests {
 
     func testBlockedLocationOffersDirectRefreshAfterExternalGrant() async throws {
         for hasSavedPlace in [false, true] {
-            let suite = "PrayBarTests." + UUID().uuidString
-            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-            defer { defaults.removePersistentDomain(forName: suite) }
+            let defaults = BarMemoryDefaults()
             let store = PreferenceStore(defaults: defaults)
             var prefs = Preferences()
             prefs.notifications = .init(atPrayer: true)
@@ -405,9 +396,7 @@ extension PanelReminderTests {
 
 @MainActor final class PanelReminderTests: XCTestCase {
     fileprivate func client(_ center: MovingCenter) -> NotificationController {
-        let name = "PrayBarTests." + UUID().uuidString
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { UserDefaults(suiteName: name)?.removePersistentDomain(forName: name) }
+        let defaults = BarMemoryDefaults()
         return NotificationController(center: center, defaults: defaults, now: { center.now })
     }
 

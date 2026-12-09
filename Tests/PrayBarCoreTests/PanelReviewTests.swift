@@ -1,4 +1,5 @@
 import AppKit
+import BarKitTesting
 import XCTest
 @testable import PrayBarAppSupport
 @testable import PrayBarCore
@@ -44,9 +45,7 @@ final class PanelReviewTests: XCTestCase {
         XCTAssertTrue(row.toolTip?.contains(blocked.place.title + blocked.place.detail) == true)
     }
     func testDisabledLegacySelectionDefaultsToStartAndKeepsCurrentLeadTime() throws {
-        let name = "PrayBarTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
+        let defaults = BarMemoryDefaults()
         defaults.set(try JSONEncoder().encode(NotificationPreferences(reminderMinutes: 31)), forKey: "lastEnabledNotifications.v1")
         var off = NotificationPreferences(reminderMinutes: 7)
         PreferenceStore(defaults: defaults).toggleNotifications(in: &off)

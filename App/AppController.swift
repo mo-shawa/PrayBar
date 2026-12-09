@@ -118,6 +118,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     func applicationDidFinishLaunching(_ notification: Notification) {
         if notificationController == nil { notificationController = NotificationController() }
         useLocation(LocationProvider(cache: store.loadFix()))
+        // Unnamed, as before BarKit: macOS keeps its place under its default name, "Item-0". Naming
+        // it would need `carryingPlaceFrom: ["Item-0"]` to keep that place.
         let item = BarStatusItem()
         item.button?.imagePosition = .imageTrailing
         statusItem = item
