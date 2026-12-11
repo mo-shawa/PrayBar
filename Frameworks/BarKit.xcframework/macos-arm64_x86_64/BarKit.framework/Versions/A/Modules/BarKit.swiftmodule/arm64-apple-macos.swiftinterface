@@ -559,6 +559,7 @@ extension BarKit::BarPanelController : @_Concurrency::MainActor AppKit::NSStatus
     get
     set
   }
+  @_Concurrency::MainActor public var opener: Swift::String?
   @_Concurrency::MainActor convenience public init(title: Swift::String, leading: BarKit::BarRow.BarKit::Leading = .none, trailing: BarKit::BarRow.BarKit::Trailing = .none, weight: AppKit::NSFont.AppKit::Weight = .regular, onPress: (() -> Swift::Void)? = nil)
   @_Concurrency::MainActor @objc override dynamic public var isFlipped: Swift::Bool {
     @objc get
@@ -592,7 +593,7 @@ extension BarKit::BarPanelController : @_Concurrency::MainActor AppKit::NSStatus
   @objc deinit
 }
 extension BarKit::BarRow {
-  @_Concurrency::MainActor public static func back(_ title: Swift::String, onPress: (() -> Swift::Void)? = nil) -> BarKit::BarRow
+  @_Concurrency::MainActor public static func back(_ title: Swift::String, from opener: Swift::String? = nil, onPress: (() -> Swift::Void)? = nil) -> BarKit::BarRow
 }
 @objc @_hasMissingDesignatedInitializers @_Concurrency::MainActor final public class BarSwitchRow : BarKit::BarRow {
   @_Concurrency::MainActor final public let toggle: AppKit::NSSwitch
@@ -642,7 +643,7 @@ extension BarKit::BarRow {
     get
     set
   }
-  @_Concurrency::MainActor public init(_ title: Swift::String, labels: [Swift::String], selected: Swift::Int, style: BarKit::BarSegmentedRow.BarKit::Style = .trailing, onSelect: @escaping (Swift::Int) -> Swift::Void)
+  @_Concurrency::MainActor convenience public init(_ title: Swift::String, labels: [Swift::String], selected: Swift::Int, style: BarKit::BarSegmentedRow.BarKit::Style = .trailing, onSelect: @escaping (Swift::Int) -> Swift::Void)
   @_Concurrency::MainActor @objc override final public var intrinsicContentSize: Foundation::NSSize {
     @objc get
   }
