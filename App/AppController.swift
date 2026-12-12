@@ -258,11 +258,13 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
 
     private func scheduleDisplay(now: Date, snapshot: ScheduleSnapshot) {
         guard !systemSleeping, let preferences else { return }
-        var date = displaysSleeping ? snapshot.rollover : Indicator.nextUpdate(now: now, snapshot: snapshot, mode: panel?.isOpen == true ? .countdown : preferences.displayMode)
+        let boundary = currentStop?.time
+        let mode = panel?.isOpen == true ? DisplayMode.countdown : preferences.displayMode
+        var date = displaysSleeping ? snapshot.rollover : Indicator.nextUpdate(
+            now: now, nextStop: boundary, rollover: snapshot.rollover, mode: mode)
         if preferences.locationMode == .automatic, let fix = location.state.cache, !fix.isStale(at: now) {
             date = min(date, fix.acquiredAt.addingTimeInterval(LocationRequestState.staleAfter))
         }
-        let boundary = currentStop?.time
         let tolerance: TimeInterval = date == boundary || date == snapshot.rollover ? 0.5 : 3
         scheduler.schedule(at: date, tolerance: tolerance) { [weak self] in self?.displayTick() }
     }

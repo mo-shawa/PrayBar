@@ -25,6 +25,23 @@ final class DisplayStopTests: XCTestCase {
         XCTAssertFalse(plan.contains { $0.prayer.time == sunrise })
     }
 
+    func testCountdownWakesOnlyWhenItsDisplayedMinuteChanges() {
+        // The countdown rounds up relative to the stop, which need not lie on a clock minute.
+        let stop = now.addingTimeInterval(123.5)
+        let rollover = now.addingTimeInterval(3600)
+        for (elapsed, expected) in [(0.0, 3.5), (3.5, 63.5), (63.5, 123.5), (123.0, 123.5)] {
+            let tick = now.addingTimeInterval(elapsed)
+            let wake = Indicator.nextUpdate(now: tick, nextStop: stop, rollover: rollover, mode: .countdown)
+            XCTAssertEqual(wake, now.addingTimeInterval(expected))
+            XCTAssertEqual(Indicator.countdown(to: stop, now: tick),
+                           Indicator.countdown(to: stop, now: wake.addingTimeInterval(-0.001)))
+            XCTAssertNotEqual(Indicator.countdown(to: stop, now: tick), Indicator.countdown(to: stop, now: wake))
+        }
+        XCTAssertEqual(Indicator.nextUpdate(now: now, nextStop: stop, rollover: now.addingTimeInterval(2), mode: .countdown),
+                       now.addingTimeInterval(2))
+        XCTAssertEqual(Indicator.nextUpdate(now: now, nextStop: stop, rollover: rollover, mode: .clock), stop)
+    }
+
     func testAfterIshaSelectsTheWholeTomorrowTimetable() {
         let day = schedule(now), next = schedule(now.addingTimeInterval(86400))
         let snap = ScheduleSnapshot(previous: nil, today: day, tomorrow: next, rollover: next.day, calendar: .current)

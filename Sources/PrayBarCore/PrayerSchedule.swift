@@ -199,8 +199,12 @@ public final class ScheduleCache {
 }
 
 public enum Indicator {
+    public static func remainingMinutes(to stop: Date, now: Date) -> Int {
+        max(0, Int(ceil(stop.timeIntervalSince(now) / 60)))
+    }
+
     public static func countdown(to prayer: Date, now: Date) -> String {
-        let minutes = max(0, Int(ceil(prayer.timeIntervalSince(now) / 60)))
+        let minutes = remainingMinutes(to: prayer, now: now)
         return minutes >= 60 ? "\(minutes / 60)h \(minutes % 60)m" : "\(minutes)m"
     }
     public static func nextUpdate(now: Date, snapshot: ScheduleSnapshot, mode: DisplayMode) -> Date {
@@ -209,8 +213,9 @@ public enum Indicator {
 
     public static func nextUpdate(now: Date, nextStop: Date?, rollover: Date, mode: DisplayMode) -> Date {
         let boundary = min(nextStop ?? rollover, rollover)
-        guard mode == .countdown, nextStop != nil else { return boundary }
-        let minute = Date(timeIntervalSince1970: (floor(now.timeIntervalSince1970 / 60) + 1) * 60)
-        return min(boundary, minute)
+        guard mode == .countdown, let nextStop else { return boundary }
+        let minutes = remainingMinutes(to: nextStop, now: now)
+        guard minutes > 1 else { return boundary }
+        return min(rollover, nextStop.addingTimeInterval(-Double(minutes - 1) * 60))
     }
 }
