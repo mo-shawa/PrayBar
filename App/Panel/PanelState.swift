@@ -148,7 +148,7 @@ struct PanelState: Equatable {
     }
 
     static func countdown(to next: UpcomingStop, now: Date) -> String {
-        let minutes = max(0, Int(ceil(next.time.timeIntervalSince(now) / 60)))
+        let minutes = Indicator.remainingMinutes(to: next.time, now: now)
         if next.stop == .sunrise && minutes >= 60 { return "in \(minutes / 60)h \(minutes % 60)m · Fajr ends" }
         let hours = minutes >= 60 ? "\(minutes / 60) hr " : ""
         return "in \(hours)\(minutes % 60) min" + (next.stop == .sunrise ? " · Fajr ends" : "")
