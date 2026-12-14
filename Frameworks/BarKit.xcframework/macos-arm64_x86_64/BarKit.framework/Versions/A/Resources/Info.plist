@@ -9,7 +9,7 @@
     <key>CFBundleName</key><string>BarKit</string>
     <key>CFBundlePackageType</key><string>FMWK</string>
     <key>CFBundleShortVersionString</key><string>1.0</string>
-    <key>CFBundleVersion</key><string>21aec447f19f</string>
+    <key>CFBundleVersion</key><string>67cf6bd14c4e</string>
     <key>MinimumOSVersion</key><string>13.0</string>
 </dict>
 </plist>

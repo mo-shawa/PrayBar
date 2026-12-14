@@ -318,10 +318,7 @@ public enum BarCloseReason : Swift::Equatable, Swift::Sendable {
   @_Concurrency::MainActor final public var lastCloseReason: BarKit::BarCloseReason? {
     get
   }
-  @_Concurrency::MainActor final public var onSecondaryClick: ((BarKit::BarItemPress) -> Swift::Void)? {
-    get
-    set
-  }
+  @_Concurrency::MainActor final public var onSecondaryClick: ((BarKit::BarItemPress) -> Swift::Void)?
   @_Concurrency::MainActor final public var secondaryClickModifiers: AppKit::NSEvent.AppKit::ModifierFlags
   @_Concurrency::MainActor convenience public init(statusItem: BarKit::BarStatusItem?, accessibilityLabel: Swift::String? = nil)
   @_Concurrency::MainActor final public func toggle()
