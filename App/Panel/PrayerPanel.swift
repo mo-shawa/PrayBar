@@ -99,6 +99,7 @@ final class PrayerPage {
             header.setValue(value.date)
             header.toolTip = "\(value.heading), \(value.date)"
         }
+        let oldHeight = card.frame.height
         card.show(value)
         if old?.place != value.place { show(place: value.place) }
         if old?.notifications != value.notifications {
@@ -111,7 +112,7 @@ final class PrayerPage {
         }
         let retryShown = value.place.action == .allow
         let settingsShown = value.notifications == .denied
-        guard retry.isHidden == retryShown || notificationSettings.isHidden == settingsShown else { return }
+        guard oldHeight != card.frame.height || retry.isHidden == retryShown || notificationSettings.isHidden == settingsShown else { return }
         column.update(animated: animated) {
             retry.isHidden = !retryShown
             notificationSettings.isHidden = !settingsShown

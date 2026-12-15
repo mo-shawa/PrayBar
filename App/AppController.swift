@@ -4,7 +4,7 @@ import BarKit
 import PrayBarCore
 
 @MainActor
-final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
+final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let store: PreferenceStore
     private var preferences: Preferences?
     private(set) var location: LocationProvider!
@@ -15,7 +15,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     /// Tests put the panel on a simulated display (`BarOffscreen`) before it first opens.
     var panelSetup: ((BarPanelController) -> Void)?
     private weak var settingsForm: SettingsDraft?
-    let menu = NSMenu()
+    let details = TimetableDetailsModel()
     private(set) var settingsWindow: NSWindow?
     /// Off in tests: the Settings window is built but never shown, and the app is never activated.
     var showsWindows = true
@@ -34,11 +34,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
     private(set) var lastTitle = ""
     private var lastLocationWarning = false
     private let locationRetry: UpdateScheduler
-    private var menuIsOpen = false
     private var preserveLegacyReminders = false
-    private var informationItems: [NSMenuItem] = []
-    private var confirmItem: NSMenuItem?
-    private var refreshItem: NSMenuItem?
     private var locationWarning = false
     // A small template symbol, like the system's own menu extras, shown only while the location is in doubt.
     private lazy var locationWarningSymbol: NSImage? = {
@@ -125,9 +121,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         statusItem = item
         // BarKit's panel takes the status item's clicks from here on.
         _ = makePanel()
-        menu.autoenablesItems = false
-        menu.delegate = self
-        installMenuActions()
         installObservers()
         location.observeZone(.current)
         if preferences?.locationMode == .automatic { location.refresh() }
@@ -239,7 +232,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         defer {
             updateNotifications(force: refreshNotifications, requestPermission: requestNotificationPermission)
             refreshReminderPresentation(now: now)
-            if menuIsOpen { refreshMenu(now: now) }
+            if details.isPresented { refreshDetails(now: now) }
         }
         locationWarning = preferences?.locationMode == .automatic && location.state.needsAttention(at: now)
         guard let preferences, preferences.validationError == nil else { setTitle("Prayer · Check settings"); return }
@@ -284,7 +277,6 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         }
         if let panel, panel.isOpen, var value = panel.state {
             value.countdown = PanelState.countdown(to: next, now: now)
-            value.progress = PanelState.progress(to: next, now: now)
             panel.show(value)
         }
         scheduleDisplay(now: now, snapshot: snapshot)
@@ -303,7 +295,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
             guard let self else { return }
             self.refreshReminderPresentation()
             self.settingsContext?.notificationStatus = self.notificationController?.status
-            if self.menuIsOpen { self.refreshMenu(now: Date()) }
+            if self.details.isPresented { self.refreshDetails(now: Date()) }
         }
         var place = activeInputs?.place
         if preferences?.locationMode == .automatic, let inputs = activeInputs, let fix = location.state.cache {
@@ -456,28 +448,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         update(refreshNotifications: true, requestNotificationPermission: draft.notifications.isEnabled)
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
-        installMenuActions()
-        menuIsOpen = true
+    func showDetails() {
+        details.isPresented = true
         update()
         notificationController?.refreshAuthorization { [weak self] in self?.update(refreshNotifications: true) }
     }
 
-    func menuDidClose(_ menu: NSMenu) { menuIsOpen = false }
-
-    private func refreshMenu(now: Date) {
-        var lines = ["Today’s prayers"]
-        func row(_ text: String) { lines.append(text) }
-        confirmItem?.isHidden = true
+    private func refreshDetails(now: Date) {
+        var content = TimetableDetailsModel.Content()
+        func row(_ text: String) { content.notes.append(text) }
         let next = snapshot?.nextPrayer(at: now)
-        if let today = snapshot?.today {
-            for name in PrayerName.allCases {
-                if let prayer = today.prayers.first(where: { $0.name == name }) {
-                    row("\(name.rawValue)\(prayer == next ? " →" : "")    \(timeFormatter.string(from: prayer.time))")
-                } else { row("\(name.rawValue)    —") }
-            }
-        } else {
-            for name in PrayerName.allCases { row("\(name.rawValue)    —") }
+        content.prayers = PrayerName.allCases.map { name in
+            let prayer = snapshot?.today?.prayers.first { $0.name == name }
+            return .init(name: name, time: prayer.map { timeFormatter.string(from: $0.time) } ?? "—",
+                         isNext: prayer != nil && prayer == next)
         }
         if let next, let snapshot, snapshot.today?.prayers.contains(next) != true {
             row("Next: \(snapshot.nextDayLabel(for: next, at: now)) · \(timeFormatter.string(from: next.time))")
@@ -502,9 +486,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
                     row("Last reading: \(stampFormatter.string(from: fix.acquiredAt))")
                     if fix.requirement == .confirmZone, !fix.isStale(at: now), fix.timeZoneIdentifier == TimeZone.current.identifier {
                         row(String(format: "New coordinates: %.4f, %.4f", fix.point.latitude, fix.point.longitude))
-                        confirmItem?.title = "Use \(TimeZone.current.identifier) at This Location"
-                        confirmItem?.representedObject = fix
-                        confirmItem?.isHidden = false
+                        content.confirmation = fix
                     }
                 }
             }
@@ -518,74 +500,11 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
                 } else { row(notificationController?.status ?? "Checking notifications…") }
             }
         } else { row("Location not configured.") }
-        // Keep action items and unchanged rows in place while NSMenu is tracking.
-        while informationItems.count > lines.count { menu.removeItem(informationItems.removeLast()) }
-        for (index, line) in lines.enumerated() {
-            if index == informationItems.count {
-                let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
-                item.isEnabled = false
-                if index == 0 {
-                    item.attributedTitle = NSAttributedString(string: line, attributes: [.font: NSFont.boldSystemFont(ofSize: 13)])
-                }
-                menu.insertItem(item, at: index)
-                informationItems.append(item)
-            } else if informationItems[index].title != line { informationItems[index].title = line }
-        }
-        refreshItem?.isEnabled = preferences?.locationMode == .automatic && location.state.activeID == nil
+        content.canRefresh = preferences?.locationMode == .automatic && location.state.activeID == nil
+        if details.content != content { details.content = content }
     }
 
-    private func installMenuActions() {
-        menu.removeAllItems()
-        informationItems.removeAll()
-        menu.addItem(.separator())
-        confirmItem = action("", selector: #selector(confirmTimeZone(_:)))
-        confirmItem?.isHidden = true
-        refreshItem = action("Refresh Location", selector: #selector(refreshLocation))
-#if DEBUG
-        menu.addItem(testLocationItem())
-#endif
-        action("Settings…", selector: #selector(showSettings), key: ",")
-        action("PrayBar Website…", selector: #selector(openWebsite))
-        action("Quit", selector: #selector(quit), key: "q")
-    }
-#if DEBUG
-    // Test builds only. Release builds have no such menu.
-    private static let testLocations: [(String, LocationProvider.TestLocation?)] = [
-        ("Real Location", nil),
-        ("Amman", .place(GeoPoint(latitude: 31.9539, longitude: 35.9106))),
-        ("Zarqa · 20 km from Amman", .place(GeoPoint(latitude: 32.0728, longitude: 36.0880))),
-        ("London", .place(GeoPoint(latitude: 51.5072, longitude: -0.1276))),
-        ("Riyadh", .place(GeoPoint(latitude: 24.7136, longitude: 46.6753))),
-        ("Every Lookup Fails", .failing),
-    ]
-    private func testLocationItem() -> NSMenuItem {
-        let item = NSMenuItem(title: "Test Location", action: nil, keyEquivalent: "")
-        let submenu = NSMenu()
-        for (index, option) in Self.testLocations.enumerated() {
-            let entry = NSMenuItem(title: option.0, action: #selector(chooseTestLocation(_:)), keyEquivalent: "")
-            entry.target = self; entry.tag = index
-            entry.state = location.testLocation == option.1 ? .on : .off
-            submenu.addItem(entry)
-        }
-        item.submenu = submenu
-        item.isEnabled = preferences?.locationMode == .automatic
-        return item
-    }
-    @objc private func chooseTestLocation(_ sender: NSMenuItem) {
-        location.testLocation = Self.testLocations[sender.tag].1
-        guard preferences?.locationMode == .automatic, !paused else { return }
-        location.cancel(); location.refresh()
-    }
-#endif
-    @discardableResult private func action(_ title: String, selector: Selector, key: String = "") -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: selector, keyEquivalent: key)
-        item.target = self; menu.addItem(item); return item
-    }
-    @objc private func refreshLocation() { if preferences?.locationMode == .automatic { location.refresh() } }
-    @objc private func confirmTimeZone(_ sender: NSMenuItem) {
-        guard let fix = sender.representedObject as? LocationFix else { return }
-        location.confirmZone(for: fix)
-    }
+    private func refreshLocation() { if preferences?.locationMode == .automatic { location.refresh() } }
     @objc private func openWebsite() {
         NSWorkspace.shared.open(URL(string: "https://praybar.com/")!)
     }
@@ -606,7 +525,20 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         let context = SettingsTimetableContext(automaticWasActive: preferences?.locationMode == .automatic)
         context.notificationStatus = notificationController?.status
         settingsContext = context
-        let view = SettingsView(details: menu, checkForUpdates: openWebsite, preferences: preferences ?? Preferences(), context: context, refresh: { [weak self] in self?.refreshLocation() }, save: { [weak self] draft, login in
+#if DEBUG
+        details.chooseTestLocation = { [weak self] choice in
+            guard let self else { return }
+            self.location.testLocation = choice
+            guard self.preferences?.locationMode == .automatic, !self.paused else { return }
+            self.location.cancel()
+            self.location.refresh()
+        }
+#endif
+        let view = SettingsView(details: details, openDetails: { [weak self] in self?.showDetails() },
+                                confirm: { [weak self] fix in self?.location.confirmZone(for: fix) },
+                                checkForUpdates: { [weak self] in self?.openWebsite() },
+                                preferences: preferences ?? Preferences(), context: context,
+                                refresh: { [weak self] in self?.refreshLocation() }, save: { [weak self] draft, login in
             self?.save(draft, launchAtLogin: login)
         }, close: { [weak self] in self?.settingsWindow?.close() })
         window.contentView = NSHostingView(rootView: view)
@@ -660,6 +592,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWi
         settingsWindow = nil
         settingsForm = nil
         settingsContext = nil
+        details.isPresented = false
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         panel?.close()

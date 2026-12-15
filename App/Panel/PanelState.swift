@@ -94,11 +94,13 @@ struct PanelState: Equatable {
     let date: String
     let name: String
     var countdown: String
-    let clock: String
     let stop: TimetableStop?
     let times: [String]
+    var clock: String {
+        guard let stop, let index = TimetableStop.timeline.firstIndex(of: stop) else { return "—" }
+        return times[index]
+    }
     let otherDates: [String?]
-    var progress: Double
     let place: PanelPlace
     let notifications: PanelNotifications
 
@@ -142,29 +144,14 @@ struct PanelState: Equatable {
         return Self(heading: mosque == .matched ? "Mosque Times" : "Prayer Times",
                     date: relative + date(civilDay), name: next?.stop.title ?? unavailable,
                     countdown: next.map { countdown(to: $0, now: now) } ?? (waiting ? "Times paused" : "Check settings"),
-                    clock: next.flatMap { TimetableStop.timeline.firstIndex(of: $0.stop) }.map { times[$0] } ?? "—", stop: next?.stop,
-                    times: times, otherDates: otherDates,
-                    progress: progress(to: next, day: day, now: now), place: place, notifications: notifications)
+                    stop: next?.stop, times: times, otherDates: otherDates,
+                    place: place, notifications: notifications)
     }
 
     static func countdown(to next: UpcomingStop, now: Date) -> String {
         let minutes = max(0, Int(ceil(next.time.timeIntervalSince(now) / 60)))
-        if next.stop == .sunrise && minutes >= 60 { return "in \(minutes / 60)h \(minutes % 60)m · Fajr ends" }
+        let prefix = next.stop == .sunrise ? "Fajr ends in " : "in "
         let hours = minutes >= 60 ? "\(minutes / 60) hr " : ""
-        return "in \(hours)\(minutes % 60) min" + (next.stop == .sunrise ? " · Fajr ends" : "")
-    }
-
-    /// Position in the five equal spaces between the six dots.
-    static func progress(to next: UpcomingStop?, day: DaySchedule? = nil, now: Date) -> Double {
-        guard let next else {
-            guard let last = day?.prayers.last, now >= last.time else { return 0 }
-            return 1
-        }
-        let stops = TimetableStop.timeline
-        guard let end = stops.firstIndex(of: next.stop),
-              let start = stops[..<end].lastIndex(where: { next.timetable.time(for: $0) != nil }),
-              let time = next.timetable.time(for: stops[start]) else { return 0 }
-        let fraction = min(1, max(0, now.timeIntervalSince(time) / next.time.timeIntervalSince(time)))
-        return (Double(start) + Double(end - start) * fraction) / Double(stops.count - 1)
+        return prefix + hours + "\(minutes % 60) min"
     }
 }

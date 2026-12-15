@@ -23,7 +23,7 @@ The dropdown panel (its glass, placement under the menu bar item, open and close
 
 Never rebuild one of these parts here or copy its behaviour, even to change a detail; a change happens in BarKit and arrives as new binaries. Replace both xcframeworks together, in a commit that names the BarKit revision (`CFBundleVersion` in each framework's `Info.plist`). They are static, built with library evolution: Xcode 27 or any later Xcode can build against them, and switches over BarKit enums need `@unknown default`.
 
-PrayBar keeps what is its own: the next-prayer card, its disc, the day timeline, its stops and colours, and the day mark (`App/Panel/PrayerCard.swift`); the page's rows and wording (`App/Panel/PrayerPanel.swift`); all prayer-time logic, notifications, location, and the SwiftUI Settings window.
+PrayBar keeps what is its own: the vertical timetable, inline countdown, sunrise boundary and day marks (`App/Panel/PrayerCard.swift`); the page's rows and wording (`App/Panel/PrayerPanel.swift`); all prayer-time logic, notifications, location, and the SwiftUI Settings window.
 
 Deliberate choices that look like things to "fix":
 - **No updater, no networking.** The app has no network entitlement, and its BarKit binary is built without BarKit's updater, so there is no networking code to call. **Settings → Check for Updates…** opens praybar.com. Don't add a network entitlement or an update check.

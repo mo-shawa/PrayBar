@@ -122,6 +122,28 @@ extension PanelReminderTests {
             XCTAssertEqual(app.lastTitle, "Prayer · " + (panel.view.state?.name ?? ""))
         }
     }
+    func testTimetableDetailsShowsSavedTimesWithoutSavingOrDiscardingDraft() async throws {
+        let (app, panel, _, _, store) = try await openSession()
+        panel.close()
+        app.perform(NSSelectorFromString("showSettings"))
+        let window = try XCTUnwrap(app.settingsWindow)
+        defer { window.close() }
+        let view = try XCTUnwrap((window.contentView as? NSHostingView<SettingsView>)?.rootView)
+        let saved = store.loadPreferences()
+        view.form.value.locationLabel = "Unsaved draft"
+        app.showDetails()
+        XCTAssertTrue(view.details.isPresented)
+        XCTAssertEqual(view.details.content.prayers.map(\.name), PrayerName.allCases)
+        XCTAssertTrue(view.details.content.prayers.allSatisfy { $0.time != "—" })
+        XCTAssertTrue(view.details.content.notes.contains { $0.contains("Asia/Amman") })
+        XCTAssertFalse(view.details.content.canRefresh)
+        XCTAssertNil(view.details.content.confirmation)
+        view.details.isPresented = false
+        XCTAssertTrue(app.settingsWindow === window)
+        XCTAssertEqual(view.form.value.locationLabel, "Unsaved draft")
+        XCTAssertEqual(store.loadPreferences(), saved)
+    }
+
     func testOpenSettingsShowsWhatSaveCommitsAfterPanelEdits() async throws {
         let (app, panel, _, _, store) = try await openSession()
         panel.close()

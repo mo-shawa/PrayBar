@@ -255,7 +255,7 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertNil(center.requests[event.identifier])
     }
 
-    func testOpenMenuAndQueueFollowLookupFailureSleepClockCorrectionAndRecovery() async throws {
+    func testOpenDetailsAndQueueFollowLookupFailureSleepClockCorrectionAndRecovery() async throws {
         let now = Date(), settings = defaults(), store = PreferenceStore(defaults: settings), center = MemoryCenter()
         var prefs = Preferences(); prefs.notifications = options
         store.save(prefs)
@@ -265,16 +265,16 @@ final class AppIntegrationTests: XCTestCase {
         let notifications = NotificationController(center: center, defaults: settings, now: { now })
         let app = AppController(store: store, notifications: notifications).offscreen()
         app.useLocation(provider)
-        app.menuWillOpen(app.menu) // Delegate only. No status item, window, app launch or menu tracking.
+        app.showDetails()
         await notifications.work?.value
         app.togglePanel()
         let panel = try XCTUnwrap(app.panel)
         defer { panel.close() }
         let original = Set(center.requests.keys)
         XCTAssertFalse(original.isEmpty)
-        let action = try XCTUnwrap(app.menu.item(withTitle: "Settings…"))
+        let details = app.details
         let id = try XCTUnwrap(provider.beginLookup(in: zone))
-        XCTAssertFalse(app.menu.items.contains { $0.title == "Fajr    —" })
+        XCTAssertNotEqual(details.content.prayers.first?.time, "—")
         app.displayDidSleep()
         provider.receive(CLError(.locationUnknown), for: id)
         XCTAssertEqual(provider.state.activeID, id)
@@ -284,17 +284,18 @@ final class AppIntegrationTests: XCTestCase {
         await notifications.work?.value
         XCTAssertEqual(Set(center.requests.keys), original)
         XCTAssertTrue(center.removed.isEmpty)
-        XCTAssertTrue(app.menu.items.contains { $0.title.contains("last confirmed location") })
+        XCTAssertTrue(details.content.notes.contains { $0.contains("last confirmed location") })
         let next = try XCTUnwrap(provider.beginLookup(in: zone))
         let distant = CLLocation(coordinate: .init(latitude: 51.5, longitude: -0.12), altitude: 0, horizontalAccuracy: 100,
                                   verticalAccuracy: -1, timestamp: now)
         provider.receive([distant], for: next, now: now)
         await notifications.work?.value
         XCTAssertTrue(center.requests.isEmpty)
-        XCTAssertNotNil(app.menu.item(withTitle: "Fajr    —"))
-        XCTAssertTrue(app.menu.items.contains { $0.title.contains("Confirm the time zone") })
-        XCTAssertFalse(app.menu.items.contains { $0.title == "Location updated." })
-        XCTAssertTrue(app.menu.item(withTitle: "Settings…") === action)
+        XCTAssertEqual(details.content.prayers.first?.time, "—")
+        XCTAssertNotNil(details.content.confirmation)
+        XCTAssertTrue(details.content.notes.contains { $0.contains("Confirm the time zone") })
+        XCTAssertFalse(details.content.notes.contains { $0 == "Location updated." })
+        XCTAssertTrue(app.details === details && details.isPresented)
         XCTAssertTrue(panel.isOpen)
         XCTAssertEqual(panel.view.state?.place.action, .confirmZone)
         XCTAssertEqual(panel.view.state?.times, Array(repeating: "—", count: 6))
@@ -302,9 +303,11 @@ final class AppIntegrationTests: XCTestCase {
         await notifications.work?.value
         XCTAssertFalse(center.requests.isEmpty)
         XCTAssertTrue(center.requests.values.allSatisfy { $0.content.userInfo["lat"] as? Double == 51.5 })
-        XCTAssertNil(app.menu.item(withTitle: "Fajr    —"))
+        XCTAssertNotEqual(details.content.prayers.first?.time, "—")
+        XCTAssertNil(details.content.confirmation)
         XCTAssertFalse(panel.view.state?.times.contains("—") ?? true)
-        app.menuDidClose(app.menu)
+        details.isPresented = false
+        XCTAssertTrue(details.content.notes.isEmpty)
     }
     func testAwakeRetriesContinueWithDisplayAsleepAndStopAfterSuccessfulReading() async throws {
         let settings = defaults(), store = PreferenceStore(defaults: settings)
@@ -337,7 +340,7 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertFalse(scheduler.hasActiveTimer)
     }
 
-    func testOpenMenuRollsToNextCivilDayWithoutReplacingItsActions() throws {
+    func testOpenDetailsRollOverToNextCivilDayWithoutReplacingTheModel() throws {
         let settings = defaults(), store = PreferenceStore(defaults: settings)
         var prefs = Preferences()
         prefs.locationMode = .manual; prefs.manualTimeZone = "Pacific/Apia"; prefs.manualPoint = .init(latitude: -13.8333, longitude: -171.75)
@@ -346,8 +349,8 @@ final class AppIntegrationTests: XCTestCase {
         let before = ISO8601DateFormatter().date(from: "2026-11-30T10:59:59Z")!
         let app = AppController(store: store).offscreen()
         app.useLocation(LocationProvider(cache: nil))
-        app.menuWillOpen(app.menu)
-        let action = try XCTUnwrap(app.menu.item(withTitle: "Settings…"))
+        app.showDetails()
+        let details = app.details
         var labels: [String] = []
         for now in [before, before.addingTimeInterval(1)] {
             app.update(now: now)
@@ -355,11 +358,12 @@ final class AppIntegrationTests: XCTestCase {
             let time = config.calendar.dateComponents([.hour, .minute], from: prayer.time)
             let label = String(format: "%02d:%02d", time.hour!, time.minute!)
             labels.append(label)
-            XCTAssertTrue(app.menu.items.contains { $0.title.hasPrefix("Dhuhr") && $0.title.hasSuffix(label) })
-            XCTAssertTrue(app.menu.item(withTitle: "Settings…") === action)
+            XCTAssertTrue(details.content.prayers.contains { $0.name == .dhuhr && $0.time == label })
+            XCTAssertTrue(app.details === details && details.isPresented)
         }
         XCTAssertEqual(labels, ["12:16", "12:17"])
-        app.menuDidClose(app.menu)
+        details.isPresented = false
+        XCTAssertTrue(details.content.notes.isEmpty)
     }
 
     func testRealSubmittedTriggersAcrossBothTorontoClockChanges() async throws {

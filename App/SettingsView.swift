@@ -43,7 +43,9 @@ final class SettingsDraft: ObservableObject {
 struct SettingsView: View {
     @ObservedObject var form: SettingsDraft
     private var draft: Preferences { form.value }
-    private let details: NSMenu
+    @ObservedObject var details: TimetableDetailsModel
+    private let openDetails: () -> Void
+    private let confirm: (LocationFix) -> Void
     private let checkForUpdates: () -> Void
     @State private var latitude: String
     @State private var longitude: String
@@ -55,9 +57,12 @@ struct SettingsView: View {
     private let close: () -> Void
     @ObservedObject private var context: SettingsTimetableContext
 
-    init(details: NSMenu, checkForUpdates: @escaping () -> Void, preferences: Preferences, context: SettingsTimetableContext, refresh: @escaping () -> Void, save: @escaping (Preferences, Bool) -> String?, close: @escaping () -> Void) {
+    init(details: TimetableDetailsModel, openDetails: @escaping () -> Void, confirm: @escaping (LocationFix) -> Void,
+         checkForUpdates: @escaping () -> Void, preferences: Preferences, context: SettingsTimetableContext, refresh: @escaping () -> Void, save: @escaping (Preferences, Bool) -> String?, close: @escaping () -> Void) {
         form = SettingsDraft(preferences, status: context.notificationStatus)
         self.details = details
+        self.openDetails = openDetails
+        self.confirm = confirm
         self.checkForUpdates = checkForUpdates
         _latitude = State(initialValue: preferences.manualPoint.map { String($0.latitude) } ?? "")
         _longitude = State(initialValue: preferences.manualPoint.map { String($0.longitude) } ?? "")
@@ -83,7 +88,7 @@ struct SettingsView: View {
                         Text("Decimal degrees, using a dot. Time zone example: Asia/Amman or America/Toronto.")
                             .font(.caption).foregroundStyle(.secondary)
                     } else {
-                        Text("PrayBar keeps using your last confirmed location for times and reminders while it checks again. If your location or time zone changes, check the menu for the next step.")
+                        Text("PrayBar keeps using your last confirmed location for times and reminders while it checks again. If your location or time zone changes, check Timetable details for the next step.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -132,7 +137,7 @@ struct SettingsView: View {
             .formStyle(.grouped)
             if let error { Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                TimetableDetails(menu: details).fixedSize()
+                Button("Timetable details…", action: openDetails)
                 Button("Check for Updates…", action: checkForUpdates)
                 Spacer()
                 Button("Cancel", action: close).keyboardShortcut(.cancelAction)
@@ -141,6 +146,9 @@ struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 560, height: 660)
+        .sheet(isPresented: $details.isPresented) {
+            TimetableDetailsSheet(model: details, refresh: refresh, confirm: confirm, website: checkForUpdates)
+        }
 
     }
 
@@ -173,7 +181,7 @@ struct SettingsView: View {
             } else if draft.locationMode == .automatic && !context.automaticWasActive {
                 Text("Save Automatic first. Then reopen Settings to match your mosque at the new location.")
             } else if draft.locationMode == .automatic && (context.fix?.isUsable(in: .current) != true || context.fix.map { !(0...900).contains(context.now.timeIntervalSince($0.acquiredAt)) } == true) {
-                Text("Waiting for a current location. Check the menu for a time-zone question, refresh the location, or enter manual coordinates.")
+                Text("Waiting for a current location. Check Timetable details for a time-zone question, refresh the location, or enter manual coordinates.")
                 Button("Refresh Location", action: refresh)
             } else {
                 Text("No calculated timetable for these choices today. Check your coordinates, time zone and calculation method.")
@@ -260,19 +268,98 @@ struct SettingsView: View {
         error = save(preferences, launchAtLogin)
     }
 }
-/// Anchors the live details menu to the same control for mouse and keyboard users.
-private struct TimetableDetails: NSViewRepresentable {
-    let menu: NSMenu
-    func makeNSView(context: Context) -> NSButton {
-        let button = DetailsButton(title: "Timetable details…", target: nil, action: nil)
-        button.target = button
-        button.action = #selector(DetailsButton.showDetails)
-        button.bezelStyle = .rounded
-        button.menu = menu
-        return button
+/// The saved timetable stays live while the settings form keeps its unsaved draft.
+final class TimetableDetailsModel: ObservableObject {
+    struct Prayer: Equatable {
+        let name: PrayerName
+        let time: String
+        let isNext: Bool
     }
-    func updateNSView(_ view: NSButton, context: Context) {}
-    final class DetailsButton: NSButton {
-        @objc func showDetails() { menu?.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.minY), in: self) }
+
+    struct Content: Equatable {
+        var prayers: [Prayer] = []
+        var notes: [String] = []
+        var confirmation: LocationFix?
+        var canRefresh = false
+    }
+
+    @Published var isPresented = false {
+        didSet { if !isPresented { content = Content() } }
+    }
+    @Published var content = Content()
+#if DEBUG
+    var chooseTestLocation: ((LocationProvider.TestLocation?) -> Void)?
+    static let testLocations: [(String, LocationProvider.TestLocation?)] = [
+        ("Real Location", nil),
+        ("Amman", .place(GeoPoint(latitude: 31.9539, longitude: 35.9106))),
+        ("Zarqa · 20 km from Amman", .place(GeoPoint(latitude: 32.0728, longitude: 36.0880))),
+        ("London", .place(GeoPoint(latitude: 51.5072, longitude: -0.1276))),
+        ("Riyadh", .place(GeoPoint(latitude: 24.7136, longitude: 46.6753))),
+        ("Every Lookup Fails", .failing),
+    ]
+#endif
+}
+
+/// The sheet belongs to Settings. Its controls stay visible even when long diagnostic text scrolls.
+struct TimetableDetailsSheet: View {
+    @ObservedObject var model: TimetableDetailsModel
+    let refresh: () -> Void
+    let confirm: (LocationFix) -> Void
+    let website: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Timetable Details").font(.title2.bold())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Today’s prayers").font(.headline)
+                    ForEach(model.content.prayers, id: \.name) { prayer in
+                        HStack {
+                            Text(prayer.name.rawValue)
+                            Spacer()
+                            if prayer.isNext { Text("Next").foregroundStyle(.secondary) }
+                            Text(prayer.time).monospacedDigit()
+                        }
+                        .fontWeight(prayer.isNext ? .semibold : .regular)
+                        .accessibilityElement(children: .combine)
+                    }
+                    Divider()
+                    ForEach(Array(model.content.notes.enumerated()), id: \.offset) { _, note in
+                        Text(note).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .foregroundStyle(.primary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, 12)
+            }
+            if let fix = model.content.confirmation {
+                Button("Use \(TimeZone.current.identifier) at This Location") { confirm(fix) }
+            }
+            Divider()
+            HStack {
+                Button("Refresh Location", action: refresh).disabled(!model.content.canRefresh)
+                Menu {
+#if DEBUG
+                    Menu("Test Location") {
+                        ForEach(TimetableDetailsModel.testLocations.indices, id: \.self) { index in
+                            let choice = TimetableDetailsModel.testLocations[index]
+                            Button(choice.0) { model.chooseTestLocation?(choice.1) }
+                        }
+                    }
+#endif
+                    Button("PrayBar Website…", action: website)
+                    Button("Quit PrayBar") { NSApplication.shared.terminate(nil) }.keyboardShortcut("q")
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("More actions")
+                Spacer()
+                Button("Done") { model.isPresented = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 480, height: 470)
+        .onExitCommand { model.isPresented = false }
     }
 }

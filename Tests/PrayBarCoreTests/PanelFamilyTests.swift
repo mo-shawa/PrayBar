@@ -17,8 +17,8 @@ final class PanelFamilyTests: XCTestCase {
     /// A state with `notifications` swapped in, so both extra rows can show at once.
     private func state(_ fixture: PanelFixture, notifications: PanelNotifications) -> PanelState {
         let s = fixture.state()
-        return PanelState(heading: s.heading, date: s.date, name: s.name, countdown: s.countdown, clock: s.clock, stop: s.stop,
-                          times: s.times, otherDates: s.otherDates, progress: s.progress, place: s.place, notifications: notifications)
+        return PanelState(heading: s.heading, date: s.date, name: s.name, countdown: s.countdown, stop: s.stop,
+                          times: s.times, otherDates: s.otherDates, place: s.place, notifications: notifications)
     }
 
     @MainActor func testEveryStatePassesTheFamilyChecks() {

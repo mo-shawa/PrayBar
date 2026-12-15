@@ -3,7 +3,7 @@
 Prayer times in your Mac's menu bar.
 
 <p align="center">
-  <img src="docs/images/panel.png" width="350" alt="PrayBar open under the Mac menu bar: Fajr in 4 hours 32 minutes, and the day's times for Fajr, Sunrise, Dhuhr, Asr, Maghrib and Isha">
+  <img src="docs/images/panel.png" width="348" alt="PrayBar in Amman with six times listed vertically. Asr is next at 15:48, in 42 minutes.">
 </p>
 
 PrayBar keeps your next prayer and the time left in the menu bar, where you'll see it, and otherwise stays out of your way. Click it for the day's timetable.
@@ -13,7 +13,7 @@ PrayBar keeps your next prayer and the time left in the menu bar, where you'll s
 ## What it does
 
 - Shows the next prayer and the time left, like `Asr · 43m`, or the prayer's clock time if you prefer.
-- Opens a panel with the five prayers and sunrise for today, and the place they're for.
+- Lists the five daily prayers and sunrise with a countdown beside the next event. After Isha, the heading shows tomorrow’s date.
 - Reminds you at prayer time, a few minutes before, or both. Reminders are optional and start off.
 - Finds where you are on its own, or uses a place you type in, and keeps up when you travel to another time zone.
 - Lines up with your mosque: nudge any start time by a few minutes, or type in today's printed times.
