@@ -36,6 +36,18 @@ python3 scripts/summarize-idle.py run.csv
 
 The sampler isn't part of the app. The maintainer also measures each release with BarKit's measuring tool against `barmeasure-budget.json`; it opens the panel through the app's `--barkit-automation` hook, which does nothing unless the app is launched with that argument. It reads PrayBar's process counters every five seconds and reports CPU, memory, wakeups and disk I/O.
 
+## Check timetables before release
+
+After the release tests, use their compiled library and the historical timetables from the pinned Adhan checkout. These commands assume the default SwiftPM scratch directory. For a custom scratch path, replace `.build` in both commands that reference it.
+
+```sh
+out=.build/release
+xcrun swiftc -I "$out" scripts/check-timetables.swift "$out/libPrayBarCore.a" -o "$out/check-timetables"
+"$out/check-timetables" .build/checkouts/adhan-swift/Tests/Resources/Times
+```
+
+The check uses each city's method, Asr convention, time zone and reference tolerance (zero to two minutes). It checks the five prayers, sunrise, the alerts at each prayer and the ten-minute reminders. The references include historical adjustments. Match local expectations with a current timetable from the intended mosque and verify actual macOS delivery separately. The check never requests permission or schedules a live notification.
+
 ## Releasing
 
 There are no GitHub checks: run `swift test -c release` before committing (AGENTS.md explains why). To publish a release, push the next unused version tag from a tested commit on `main`:
