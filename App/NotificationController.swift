@@ -11,6 +11,7 @@ protocol PrayerNotificationCenter {
     func askPermission() async throws
     func add(_ request: UNNotificationRequest) async throws
     func remove(_ identifiers: [String])
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String])
 }
 extension UNUserNotificationCenter: PrayerNotificationCenter {
     func pending() async -> [UNNotificationRequest] { await pendingNotificationRequests() }
@@ -40,7 +41,11 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     private(set) var authorizationStatus: UNAuthorizationStatus?
     private let ledgerKey = "reminderDeadlines.v1"
     // Retain elapsed deadlines across relaunch, even after a banner was dismissed.
-    private var deadlines: [String: Date]
+    private var deadlines: [String: Date] {
+        didSet {
+            if deadlines != oldValue { defaults.set(deadlines, forKey: ledgerKey) }
+        }
+    }
     var statusChanged: (() -> Void)?
     private(set) var status = "Checking notifications…" {
         didSet { if oldValue != status { statusChanged?() } }
@@ -59,12 +64,6 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         self.now = now
         deadlines = defaults.dictionary(forKey: ledgerKey) as? [String: Date] ?? [:]
         super.init()
-    }
-
-    private func persist(_ values: [String: Date]) {
-        guard values != deadlines else { return }
-        deadlines = values
-        defaults.set(values, forKey: ledgerKey)
     }
 
     @discardableResult
@@ -139,7 +138,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
             }
         }
         if !obsolete.isEmpty { center.remove(obsolete) }
-        persist(ledger)
+        deadlines = ledger
         guard options.isEnabled else { authorizationStatus = nil; status = "Notifications off."; return }
 
         var authorization = await center.authorization()
@@ -183,7 +182,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         for event in events {
             try Task.checkCancellation()
             let currentTime = now()
-            guard event.date > currentTime, !(ledger[event.identifier].map { $0 <= currentTime } ?? false),
+            // A foreground delivery can change the ledger during any of the awaits above.
+            guard event.date > currentTime, !(deadlines[event.identifier].map { $0 <= currentTime } ?? false),
                   !deliveredIDs.contains(event.identifier), !deliveredIDs.contains(event.legacyIdentifier) else { continue }
             let old = existing[event.identifier]
             let request = Self.request(for: event, place: place, formatter: clock, identifier: old?.identifier ?? event.identifier)
@@ -195,8 +195,7 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
                 do { try await center.add(request) }
                 catch { failed = error; continue }
             }
-            ledger[event.identifier] = event.date
-            persist(ledger)
+            if deadlines[event.identifier] != event.date { deadlines[event.identifier] = event.date }
         }
         try Task.checkCancellation()
         if let failed { throw failed }
@@ -276,7 +275,20 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         }
         if let owner = delivery.owner, !owner.contains(place) { return false }
         guard let date = foregroundDates[key] else { return false }
-        return delivery.date == date
+        if delivery.date == date { return true }
+        // A failed replacement can leave the old request in macOS. If we suppress
+        // it on arrival, its deadline must not block the later reminder on retry.
+        // Keep the duplicate protection for alerts the person may have seen.
+        if let old = delivery.date, deadlines[key] == old {
+            let instant = now()
+            if old <= instant && instant < date {
+                // macOS can list the suppressed request as delivered even when
+                // willPresent returns no presentation options.
+                center.removeDeliveredNotifications(withIdentifiers: [delivery.identifier])
+                deadlines[key] = nil
+            }
+        }
+        return false
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {

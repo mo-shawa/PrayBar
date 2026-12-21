@@ -397,6 +397,7 @@ extension PanelReminderTests {
         return Array(queued.values)
     }
     func delivered() async -> [UNNotificationRequest] { [] }
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {}
     func authorization() async -> UNAuthorizationStatus {
         await enter(.authorization)
         return access

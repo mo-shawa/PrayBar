@@ -24,6 +24,9 @@ private final class MemoryCenter: PrayerNotificationCenter {
         return Array(requests.values)
     }
     func delivered() async -> [UNNotificationRequest] { shown }
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        shown.removeAll { identifiers.contains($0.identifier) }
+    }
     func authorization() async -> UNAuthorizationStatus { status }
     func askPermission() async throws {
         prompts += 1
@@ -108,6 +111,66 @@ final class AppIntegrationTests: XCTestCase {
         XCTAssertNil(center.requests[oldEvent.identifier])
         let newStart = try XCTUnwrap(PrayerNotifications.plan(snapshot: newPlan, preferences: options, now: now).first { $0.prayer.name == .dhuhr && $0.kind == .prayer })
         XCTAssertEqual((center.requests[newStart.identifier]?.trigger as? UNCalendarNotificationTrigger)?.dateComponents.date, newStart.date)
+    }
+
+    func testChangingLeadTimeWhileOldReminderFiresSchedulesTheNewTime() async throws {
+        let config = input(point), center = MemoryCenter()
+        let plan = ScheduleCache().snapshot(at: start, inputs: config)
+        let first = try XCTUnwrap(PrayerNotifications.plan(snapshot: plan, preferences: options, now: start)
+            .first { $0.kind == .reminder })
+        var now = first.date.addingTimeInterval(-1)
+        let controller = NotificationController(center: center, defaults: defaults(), now: { now })
+        await controller.update(snapshot: plan, preferences: options, place: config.place, requestPermission: false).value
+        let old = try XCTUnwrap(center.requests[first.identifier])
+        center.onRead = {
+            now = first.date
+            center.fire(at: now)
+            XCTAssertFalse(controller.shouldPresent(old))
+        }
+        let revised = NotificationPreferences(atPrayer: true, beforePrayer: true, reminderMinutes: 5)
+        await controller.update(snapshot: plan, preferences: revised, place: config.place, requestPermission: false).value
+        let replacement = try XCTUnwrap(center.requests[first.identifier])
+        XCTAssertEqual((replacement.trigger as? UNCalendarNotificationTrigger)?.dateComponents.date,
+                       first.date.addingTimeInterval(300))
+        XCTAssertTrue(controller.shouldPresent(replacement))
+    }
+
+    func testFailedReplacementRetriesAfterOldReminderWasSuppressed() async throws {
+        let config = input(point), settings = defaults(), center = MemoryCenter()
+        let plan = ScheduleCache().snapshot(at: start, inputs: config)
+        let first = try XCTUnwrap(PrayerNotifications.plan(snapshot: plan, preferences: options, now: start)
+            .first { $0.kind == .reminder })
+        var now = first.date.addingTimeInterval(-25)
+        var retry: (@MainActor () -> Void)?
+        let scheduler = UpdateScheduler { date, _, action in
+            retry = action
+            return Timer(fire: date, interval: 0, repeats: false) { _ in }
+        }
+        let controller = NotificationController(center: center, defaults: settings, retry: scheduler, now: { now })
+        await controller.update(snapshot: plan, preferences: options, place: config.place, requestPermission: false).value
+        let revised = NotificationPreferences(atPrayer: true, beforePrayer: true, reminderMinutes: 5)
+        center.failAdd = first.identifier
+        await controller.update(snapshot: plan, preferences: revised, place: config.place, requestPermission: false).value
+        XCTAssertEqual(scheduler.scheduledDate, now.addingTimeInterval(60))
+
+        now = first.date
+        let old = try XCTUnwrap(center.requests.removeValue(forKey: first.identifier))
+        center.shown = [old] // macOS also records a foreground delivery we suppress.
+        XCTAssertFalse(controller.shouldPresent(old))
+        XCTAssertTrue(center.shown.isEmpty)
+        center.failAdd = nil
+        center.added.removeAll()
+        now.addTimeInterval(35)
+        try XCTUnwrap(retry)()
+        await controller.work?.value
+        XCTAssertEqual(center.added, [first.identifier])
+        let replacement = try XCTUnwrap(center.requests[first.identifier])
+        XCTAssertEqual((replacement.trigger as? UNCalendarNotificationTrigger)?.dateComponents.date,
+                       first.date.addingTimeInterval(300))
+        let restarted = NotificationController(center: center, defaults: settings, now: { now })
+        await restarted.update(snapshot: plan, preferences: revised, place: config.place, requestPermission: false).value
+        XCTAssertEqual(center.added, [first.identifier])
+        XCTAssertTrue(restarted.shouldPresent(replacement))
     }
 
     func testNewPlaceRemovesOnlyOldPlaceBeforeFirstAdditionAndFailedAddKeepsOtherPrayers() async throws {
