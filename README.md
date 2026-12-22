@@ -25,7 +25,7 @@ Times are worked out on your Mac with [Adhan](https://github.com/batoulapps/adha
 
 It's light, too. Measured over ten minutes on an M1 Pro, version 1.0 averaged about 0.01% CPU and 11.5 MiB of memory. [How that was measured](https://praybar.com/performance/).
 
-PrayBar needs macOS 13 or later on an Apple Silicon Mac.
+The current source requires macOS 27 or later on Apple silicon. For Apple silicon Macs on macOS 13–26, [version 1.0.1](https://github.com/mo-shawa/PrayBar/releases/tag/v1.0.1) remains available.
 
 ## More detail
 

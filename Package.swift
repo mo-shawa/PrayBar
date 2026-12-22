@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "PrayBarCore",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS("27.0")],
     products: [.library(name: "PrayBarCore", targets: ["PrayBarCore"])],
     dependencies: [
         .package(url: "https://github.com/batoulapps/adhan-swift.git", exact: "1.5.0")

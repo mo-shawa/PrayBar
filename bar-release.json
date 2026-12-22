@@ -2,7 +2,7 @@
   "name": "PrayBar",
   "bundleIdentifier": "dev.personal.PrayBar",
   "teamIdentifier": "36NCXP6RYB",
-  "minimumSystemVersion": "13.0",
+  "minimumSystemVersion": "27.0",
   "architectures": "arm64",
   "requiredFiles": ["Contents/Resources/LICENSE", "Contents/Resources/Adhan-LICENSE.txt"],
   "build": {

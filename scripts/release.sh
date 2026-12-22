@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ $# != 2 || ! $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || ! $2 =~ ^[1-9][0-9]*$ ]]; then
-  echo 'Usage: scripts/release.sh VERSION BUILD_NUMBER (for example: 1.0.2 4)' >&2
+  echo 'Usage: scripts/release.sh VERSION BUILD_NUMBER (for example: 1.0.2 8)' >&2
   exit 2
 fi
 version=$1
@@ -34,6 +34,7 @@ git diff --exit-code -- Package.resolved PrayBar.xcodeproj/project.xcworkspace/x
 app=build/automated-release/Build/Products/Release/PrayBar.app
 codesign --verify --deep --strict -R="$requirement" "$app"
 [[ $(lipo -archs "$app/Contents/MacOS/PrayBar") == arm64 ]]
+[[ $(xcrun vtool -show-build "$app/Contents/MacOS/PrayBar" | awk '/minos/ {print $2}') == 27.0 ]]
 python3 - "$app/Contents/Info.plist" "$version" "$build_number" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'rb') as f:
@@ -41,7 +42,7 @@ with open(sys.argv[1], 'rb') as f:
 assert p['CFBundleShortVersionString'] == sys.argv[2]
 assert p['CFBundleVersion'] == sys.argv[3]
 assert p['CFBundleIdentifier'] == 'dev.personal.PrayBar'
-assert p['LSMinimumSystemVersion'] == '13.0'
+assert p['LSMinimumSystemVersion'] == '27.0'
 PY
 scripts/package-dmg.sh "$app" "$output/PrayBar.dmg"
 codesign --sign "$SIGNING_IDENTITY" --timestamp --identifier dev.personal.PrayBar.dmg "$output/PrayBar.dmg"
@@ -68,7 +69,7 @@ xcrun stapler staple "$output/PrayBar.dmg"
 scripts/verify-release.sh "$output/PrayBar.dmg"
 (cd "$output" && shasum -a 256 PrayBar.dmg > PrayBar.dmg.sha256)
 cat > "$output/release-notes.md" <<NOTES
-Requires **macOS 13 or later and Apple Silicon**.
+Requires **macOS 27 or later and Apple Silicon**.
 
 Download **PrayBar.dmg**, open it, drag PrayBar to Applications, and launch it.
 To update, quit PrayBar and replace the existing app; saved settings remain.

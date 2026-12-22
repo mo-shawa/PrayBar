@@ -17,6 +17,10 @@ cleanup() {
 trap cleanup EXIT
 hdiutil attach "$1" -readonly -nobrowse -mountpoint "$mount_path"
 mounted=true
+contents="$mount_path/PrayBar.app/Contents"
+[[ $(plutil -extract LSMinimumSystemVersion raw "$contents/Info.plist") == 27.0 ]]
+[[ $(lipo -archs "$contents/MacOS/PrayBar") == arm64 ]]
+[[ $(xcrun vtool -show-build "$contents/MacOS/PrayBar" | awk '/minos/ {print $2}') == 27.0 ]]
 codesign --verify --deep --strict -R="$requirement" "$mount_path/PrayBar.app"
 spctl --assess --type execute --verbose=2 "$mount_path/PrayBar.app"
 [[ $(readlink "$mount_path/Applications") == /Applications ]]

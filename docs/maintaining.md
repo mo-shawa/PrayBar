@@ -4,7 +4,7 @@ Notes for working on PrayBar itself. For what the app does, see the [README](../
 
 ## Building
 
-Use Xcode 27 or later. The panel uses a status item API from the macOS 27 SDK. The app can still run on macOS 13 and later. Open `PrayBar.xcodeproj` and run the **PrayBar** scheme on **My Mac**, or from the command line:
+Use Xcode 27 or later. The app and both bundled BarKit frameworks require macOS 27 or later on Apple silicon. The panel relies on expanded menu bar sessions introduced in macOS 27. Open `PrayBar.xcodeproj` and run the **PrayBar** scheme on **My Mac**, or from the command line:
 
 ```sh
 swift test -c release --force-resolved-versions
