@@ -26,6 +26,7 @@ Never rebuild one of these parts here or copy its behaviour, even to change a de
 PrayBar keeps what is its own: the vertical timetable, inline countdown, sunrise boundary and day marks (`App/Panel/PrayerCard.swift`); the page's rows and wording (`App/Panel/PrayerPanel.swift`); all prayer-time logic, notifications, location, and the SwiftUI Settings window.
 
 Deliberate choices that look like things to "fix":
+- **No music, in the app or in anything made for it (films, ads, the site).** The majority view in Islam is that music isn't permissible, so a prayer app shouldn't come with any. Use real-world sounds or an unaccompanied voice instead.
 - **No updater, no networking.** The app has no network entitlement, and its BarKit binary is built without BarKit's updater, so there is no networking code to call. **Settings → Check for Updates…** opens praybar.com. Don't add a network entitlement or an update check.
 - **One row, one action.** The place row names its action at its trailing edge (`valueIsAction`, so a long place name gives way to it); a second action is its own row (**Try Again** while location is blocked, **Notification Settings…** while notifications are blocked). No link-coloured inline buttons.
 - **The family's glass, with no tint of PrayBar's own.** The neutral tint PrayBar once drew for contrast on vivid wallpapers is gone with the rest of its panel.
